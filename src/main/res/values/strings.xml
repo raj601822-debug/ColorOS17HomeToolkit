@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">ColorOS 17 Launcher Fix</string>
+    <string name="module_description">适配 ColorOS 17 (OplusLauncher 17.5.5) 第三方桌面（如 Niagara）的小窗/分屏手势、横屏小窗无缝过渡及 Niagara 无障碍保活</string>
+    <string name="settings_subtitle">已适配 OplusLauncher 17.5.5（PJZ110 / ColorOS 17）。更改后即时生效；系统框架侧增强（横屏小窗原生衔接 + 无障碍保活）需在 LSPosed 勾选「系统框架 (android)」并重启生效。</string>
+    <string name="setting_trigger_panel">启用小窗 / 分屏上滑手势</string>
+    <string name="setting_trigger_panel_summary">在第三方桌面的最近任务界面注入并绑定 ColorOS 原生 MultiTriggerPanelView，恢复上滑至顶部触发浮窗与分屏。</string>
+    <string name="setting_fix_landscape">修复横屏手势、小窗过渡割裂与面板偏移</string>
+    <string name="setting_fix_landscape_summary">锁定 RecentsActivity 竖屏虚拟旋转，延迟横屏小窗/分屏动画期间的桌面拉起以消除中途强制旋转割裂，并在系统框架侧放行原生横屏小窗平滑衔接。</string>
+    <string name="setting_niagara_a11y_keep_alive">Niagara 无障碍保活（需系统框架）</string>
+    <string name="setting_niagara_a11y_keep_alive_summary">借鉴 Eta 机制，在 system_server 内守护 Niagara 锁屏无障碍服务（bitpit.launcher/.lock_screen.LockScreenService）：监听开关被关闭后自动恢复，服务异常断开或进入故障态时自动清除故障标记并重绑。</string>
+    <string name="setting_skip_gestures">跳过全面屏手势返回桌面动画</string>
+    <string name="setting_skip_gestures_summary">保留跟手过程，确认返回桌面后立即完成收尾；不影响进入最近任务、小窗及分屏手势。</string>
+    <string name="setting_skip_buttons">跳过三键导航 Home 动画</string>
+    <string name="setting_skip_buttons_summary">三键模式下按 Home 直接回到第三方桌面，跳过模拟退出动画。</string>
+    <string name="setting_logs">记录模块日志</string>
+    <string name="setting_logs_summary">在 LSPosed 日志中输出本模块的加载、修复与诊断信息（标签 C17LauncherFix）。</string>
+    <string name="save_failed">保存设置失败</string>
+    <string name="core_fix_note">常驻修复：返回桌面图层 setShow() 补齐、导航切换重建手势保留、桌面内 Home 动画修复。</string>
+</resources>

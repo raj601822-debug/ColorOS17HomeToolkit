@@ -1,0 +1,25 @@
+# Build outputs
+dist/
+build/
+*.apk
+*.idsig
+*.dex
+
+# Signing keystores (NEVER commit private keys)
+*.jks
+*.keystore
+*.p12
+*.pk8
+*.pem
+
+# Local dependencies & SDK jars
+libs/
+local.properties
+
+# IDE / OS
+.idea/
+.gradle/
+.DS_Store
+*.iml
+*.swp
+*~
