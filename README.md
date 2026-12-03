@@ -31,6 +31,15 @@
 
 ---
 
+### 5. 固化默认桌面与横滑任务排序（v1.4.0，可分别开关）
+
+- **固化第三方默认桌面**（`android`）：在系统设置选好第三方默认桌面后，避免厂商的强制默认逻辑把 `HOME` 请求导向系统桌面。不锁死指定包、不修改 HOME 角色或厂商配置，仍可手动切换到其他桌面。专注模式、没有可用第三方候选等情况保留系统行为。
+- **横滑任务排序**（`com.android.launcher` + `android`）：沿用原生手势和动画。底部横滑切到第 3 个及之后的全屏任务并连续停留 2.5 秒后，尝试将该任务提到最近任务首位；中途离开、锁屏或任务已被原厂提前移到前两位时跳过。它改变的是任务顺序，不改变堆叠／平铺布局，不接管输入，也不重新启动应用。
+- 两项默认关闭，只适配 PJZ110（ColorOS 17 / API 37，OplusLauncher 17.5.5）。首次升级后保持 LSPosed 的「系统桌面」和「系统框架」作用域并重启手机，再按需开关。不要同时开启其他模块的同类功能。
+- 真机验收：先确认 Niagara 和系统桌面可手动双向切换，并验证手势与三键 Home。再准备至少三个全屏任务，横滑至第 3 个及之后，分别检查停留不足 2.5 秒、停留超过 2.5 秒、中途离开／锁屏及前两项互切；用 `dumpsys activity recents` 和 `C17LauncherFix[quick-switch]` 日志核对实际排序。最后回归堆叠／平铺、上滑小窗和分屏。
+
+---
+
 ## 适用环境与版本说明
 
 - **实测环境**：OnePlus / OPPO ColorOS 17（PJZ110），系统桌面 `com.android.launcher` **`17.5.5`（`versionCode = 170050005`）**，第三方桌面 Niagara Launcher。
@@ -46,13 +55,15 @@
    - 勾选 **系统桌面 (`com.android.launcher`)**（必选）
    - 勾选 **系统框架 (`android`)**（推荐：启用横屏小窗原生 `32768` 衔接、第三方桌面无缝旋转与 Niagara 无障碍保活）
 3. 仅更新桌面侧时重启 `com.android.launcher` 即可生效；首次勾选/更新 **系统框架 (`android`)** 后需**重启手机一次**。
-4. 可从桌面图标或 LSPosed 模块设置入口打开设置页，所有开关更改后即时热更新：
+4. 可从桌面图标或 LSPosed 模块设置入口打开设置页，以下原有开关即时热更新：
    - 启用小窗 / 分屏上滑手势（默认开）
    - 修复横屏手势、小窗过渡割裂与面板偏移（默认开）
    - Niagara 无障碍保活（默认开，需系统框架作用域）
    - 跳过全面屏手势返回桌面动画（默认关）
    - 跳过三键导航 Home 动画（默认关）
    - 记录模块日志（默认开，LSPosed 日志标签 `C17LauncherFix`）
+5. **最近任务样式**：在 LSPosed 勾选「系统桌面」，在 Root 管理器（如 KernelSU、Magisk、APatch）中为本应用授权，然后在设置页点击「堆叠」或「平铺」。应用通过通用 `su` 写入并回读当前用户的 `key_recent_style`，成功后重载系统桌面，无需重启手机。
+   - **Niagara 兼容范围**：PJZ110、OplusLauncher 17.5.5（`170050005`），且 Niagara 为默认桌面。原厂 Launcher 在这条路径会忽略堆叠设置；兼容 Hook 仅在该场景选择「堆叠」时启用原生堆叠，选择「平铺」则保留原厂判断。无需安装旧 `recent_style_switcher` 模块，也不修改默认桌面或新增 LSPosed 作用域。
 
 ---
 
@@ -112,6 +123,7 @@ KEYSTORE=/path/to/your.jks KEY_ALIAS=your_alias KEYSTORE_PASS=... KEY_PASS=... \
 
 - 返回桌面图层可见性、配置重建保护、三键/手势动画修复思路及轻量设置架构受 [xieincz/Home_Visibility_Fix](https://github.com/xieincz/Home_Visibility_Fix)（MIT License）启发。
 - `system_server` 内事件驱动无障碍保活与退避冷却设计受 [Mangi-11/Eta](https://github.com/Mangi-11/Eta)（GPL-3.0 License）启发。
+- 最近任务样式开关参考 Eta 的 `recent_style_switcher` KernelSU 模块。
 
 ## License
 

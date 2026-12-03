@@ -130,6 +130,14 @@ final class HookSettings {
         return snapshot.getBoolean(ModuleSettings.GESTURES, false);
     }
 
+    static boolean keepDefaultHome() {
+        return snapshot.getBoolean(ModuleSettings.KEEP_DEFAULT_HOME, false);
+    }
+
+    static boolean promoteSwipeTask() {
+        return snapshot.getBoolean(ModuleSettings.PROMOTE_SWIPE_TASK, false);
+    }
+
     static void log(String message) {
         if (snapshot.getBoolean(ModuleSettings.LOGS, true)) {
             XposedBridge.log(message);

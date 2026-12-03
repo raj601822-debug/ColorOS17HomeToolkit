@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.c17launcherfix"
-    android:versionCode="3"
-    android:versionName="1.2-c17.5.5">
+    android:versionCode="6"
+    android:versionName="1.4.0-c17.5.5">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
 

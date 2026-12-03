@@ -12,6 +12,7 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.graphics.PointF;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -70,6 +71,15 @@ public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
                     return;
                 }
                 ClassLoader loader = pkg.classLoader;
+                RecentsStackHook.install(app, loader);
+                if ("PJZ110".equals(Build.MODEL) && Build.VERSION.SDK_INT == 37) {
+                    try {
+                        QuickSwitchHook.install(app, loader);
+                    } catch (Throwable error) {
+                        HookSettings.log(TAG + "native quick-switch hook skipped");
+                        HookSettings.log(error);
+                    }
+                }
                 installLandscapeFixHook(loader);
                 installTriggerPanelHook(loader);
                 installSurfaceHook(loader);
@@ -81,7 +91,7 @@ public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
         });
     }
 
-    private static boolean verifyLauncherVersion(Application app) {
+    static boolean verifyLauncherVersion(Context app) {
         try {
             PackageInfo pi = app.getPackageManager().getPackageInfo(TARGET_PACKAGE, 0);
             long code = pi.getLongVersionCode();

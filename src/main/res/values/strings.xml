@@ -1,7 +1,25 @@
 <resources>
     <string name="app_name">ColorOS 17 Launcher Fix</string>
     <string name="module_description">适配 ColorOS 17 (OplusLauncher 17.5.5) 第三方桌面（如 Niagara）的小窗/分屏手势、横屏小窗无缝过渡及 Niagara 无障碍保活</string>
-    <string name="settings_subtitle">已适配 OplusLauncher 17.5.5（PJZ110 / ColorOS 17）。更改后即时生效；系统框架侧增强（横屏小窗原生衔接 + 无障碍保活）需在 LSPosed 勾选「系统框架 (android)」并重启生效。</string>
+    <string name="settings_subtitle">已适配 OplusLauncher 17.5.5（PJZ110 / ColorOS 17）。更改后即时生效；系统框架侧增强（横屏小窗、无障碍保活、默认桌面固化和横滑排序）需在 LSPosed 勾选「系统框架 (android)」并重启生效。</string>
+    <string name="recents_title">最近任务样式</string>
+    <string name="recents_current">当前设置：%1$s</string>
+    <string name="recents_read_unavailable">当前样式读取失败</string>
+    <string name="recents_stacked">堆叠</string>
+    <string name="recents_tiled">平铺</string>
+    <string name="recents_default">跟随系统默认</string>
+    <string name="recents_unknown">未知</string>
+    <string name="recents_hint">需在 LSPosed 勾选「系统桌面」，并为本应用授予 Root 权限。点选后重载系统桌面，无需重启手机。</string>
+    <string name="recents_applying">正在应用样式…</string>
+    <string name="recents_applied">已保存并重载系统桌面。请打开最近任务确认实际布局。</string>
+    <string name="recents_root_unavailable">Root 未获授权或不可用。请在 Root 管理器中授权本应用后重试。</string>
+    <string name="recents_write_failed">样式写入或回读校验失败，未重载系统桌面。</string>
+    <string name="recents_reload_failed">样式已保存，但重载系统桌面失败。可再次点击当前样式重试。</string>
+    <string name="recents_timed_out">操作超时，请检查 Root 授权及当前设置后重试。</string>
+    <string name="setting_keep_default_home">固化第三方默认桌面</string>
+    <string name="setting_keep_default_home_summary">保留在系统设置中选定的第三方桌面，避免 ColorOS 强制把返回桌面请求导向系统桌面。仍可手动切换默认桌面；需勾选「系统框架」。</string>
+    <string name="setting_promote_swipe_task">横滑任务排序</string>
+    <string name="setting_promote_swipe_task_summary">底部横滑切至第 3 个及之后的全屏任务，连续停留 2.5 秒后将它提到最近任务首位。前两个任务沿用原有行为；需勾选「系统桌面」和「系统框架」。</string>
     <string name="setting_trigger_panel">启用小窗 / 分屏上滑手势</string>
     <string name="setting_trigger_panel_summary">在第三方桌面的最近任务界面注入并绑定 ColorOS 原生 MultiTriggerPanelView，恢复上滑至顶部触发浮窗与分屏。</string>
     <string name="setting_fix_landscape">修复横屏手势、小窗过渡割裂与面板偏移</string>

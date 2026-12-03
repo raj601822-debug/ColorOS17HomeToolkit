@@ -13,6 +13,8 @@ public final class ModuleSettings {
     public static final String LOGS = "logs";
     public static final String BUTTONS = "skip_buttons";
     public static final String GESTURES = "skip_gestures";
+    public static final String KEEP_DEFAULT_HOME = "keep_default_home";
+    public static final String PROMOTE_SWIPE_TASK = "promote_swipe_task";
 
     private ModuleSettings() {}
 
@@ -30,6 +32,8 @@ public final class ModuleSettings {
         result.putBoolean(LOGS, prefs.getBoolean(LOGS, true));
         result.putBoolean(BUTTONS, prefs.getBoolean(BUTTONS, false));
         result.putBoolean(GESTURES, prefs.getBoolean(GESTURES, false));
+        result.putBoolean(KEEP_DEFAULT_HOME, prefs.getBoolean(KEEP_DEFAULT_HOME, false));
+        result.putBoolean(PROMOTE_SWIPE_TASK, prefs.getBoolean(PROMOTE_SWIPE_TASK, false));
         return result;
     }
 }

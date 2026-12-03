@@ -35,6 +35,7 @@ final class SystemServerHook {
         installSeamlessLauncherHook(loader);
         installFixedRotationBehindFlexibleHooks(loader);
         installAccessibilityGuardHooks(loader);
+        NavigationServerHooks.install(loader);
     }
 
     /**
