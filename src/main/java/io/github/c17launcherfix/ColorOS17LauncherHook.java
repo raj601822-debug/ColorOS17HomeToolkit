@@ -12,7 +12,6 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.graphics.PointF;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -47,9 +46,36 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
  */
 public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
     private static final String TAG = "C17LauncherFix: ";
-    private static final String TARGET_PACKAGE = "com.android.launcher";
+    /** Bumped whenever the hook set changes; appears in every install log line. */
+    private static final String API_TAG = "v1.6 ";
+    /** Stock OplusLauncher package names across ColorOS builds. */
+    private static final String[] TARGET_PACKAGES = {DefaultHomePolicy.STOCK, DefaultHomePolicy.STOCK_ALT};
     private static final long EXPECTED_VERSION_CODE = 170050005L;
     private static final String PANEL_TAG = "c17_injected_multi_trigger_panel";
+    /** Launcher package of the process being hooked; a single desktop process at a time. */
+    private static volatile String activePackage = TARGET_PACKAGES[0];
+    /** versionCode of the hooked launcher, used to pick the obfuscation symbol table. */
+    private static volatile long activeVersionCode = LauncherSymbols.V17_5_5;
+
+    static boolean isTargetPackage(String name) {
+        for (String target : TARGET_PACKAGES) {
+            if (target.equals(name)) return true;
+        }
+        return false;
+    }
+
+    /** First stock launcher package actually installed on this device, or null. */
+    static String resolveInstalledStockPackage(Context context) {
+        for (String target : TARGET_PACKAGES) {
+            try {
+                context.getPackageManager().getPackageInfo(target, 0);
+                return target;
+            } catch (Throwable ignored) {
+                // Not this build's launcher package; try the next one.
+            }
+        }
+        return null;
+    }
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam pkg) {
@@ -57,9 +83,10 @@ public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
             SystemServerHook.install(pkg.classLoader);
             return;
         }
-        if (!TARGET_PACKAGE.equals(pkg.packageName) || !TARGET_PACKAGE.equals(pkg.processName)) {
+        if (!isTargetPackage(pkg.packageName) || !pkg.packageName.equals(pkg.processName)) {
             return;
         }
+        activePackage = pkg.packageName;
         AtomicBoolean initialized = new AtomicBoolean();
         XposedHelpers.findAndHookMethod(Application.class, "attach", Context.class, new XC_MethodHook() {
             @Override
@@ -72,16 +99,13 @@ public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
                 }
                 ClassLoader loader = pkg.classLoader;
                 RecentsStackHook.install(app, loader);
-                if ("PJZ110".equals(Build.MODEL) && Build.VERSION.SDK_INT == 37) {
-                    try {
-                        QuickSwitchHook.install(app, loader);
-                    } catch (Throwable error) {
-                        HookSettings.log(TAG + "native quick-switch hook skipped");
-                        HookSettings.log(error);
-                    }
-                }
+                RecentsLayoutPresetHook.install(app, loader);
+                PanoramaHomeHook.install(loader);
+                RecentsHomeCardHook.install(app, loader);
+                RecentsThumbnailHook.install(app, loader);
+                RecentsTaskScaleHook.install(app, loader);
                 installLandscapeFixHook(loader);
-                installTriggerPanelHook(loader);
+                installTriggerPanelHook(loader, LauncherSymbols.forVersion(activeVersionCode));
                 installSurfaceHook(loader);
                 installHomeTargetHook(loader);
                 installConfigurationHook(loader);
@@ -91,17 +115,22 @@ public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
         });
     }
 
+    /**
+     * Reports the launcher build. An unknown version no longer disables every hook: each hook validates
+     * its own structure (field/method types) and disables only itself when the API moved, so a minor
+     * OplusLauncher update keeps the patches whose symbols did not change.
+     */
     static boolean verifyLauncherVersion(Context app) {
+        String pkg = resolveInstalledStockPackage(app);
+        if (pkg == null) pkg = activePackage;
         try {
-            PackageInfo pi = app.getPackageManager().getPackageInfo(TARGET_PACKAGE, 0);
+            PackageInfo pi = app.getPackageManager().getPackageInfo(pkg, 0);
             long code = pi.getLongVersionCode();
-            HookSettings.log(TAG + "loaded in " + TARGET_PACKAGE + " versionName=" + pi.versionName
-                    + " versionCode=" + code);
-            if (code != EXPECTED_VERSION_CODE) {
-                HookSettings.log(TAG + "versionCode mismatch (expected " + EXPECTED_VERSION_CODE
-                        + "); skipping obfuscated hooks to stay safe");
-                return false;
-            }
+            boolean known = code == EXPECTED_VERSION_CODE;
+            activeVersionCode = code;
+            HookSettings.log(TAG + "loaded in " + pkg + " versionName=" + pi.versionName
+                    + " versionCode=" + code
+                    + (known ? " (verified build)" : " (unverified build: hooks install defensively)"));
             return true;
         } catch (Throwable error) {
             HookSettings.log(TAG + "failed to read launcher PackageInfo; skipping hooks");
@@ -118,11 +147,12 @@ public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
      * FallbackRecentsView and bind c.a2 (triggerPanel), c.X1 (isSplitAndFloatTriggerPanel),
      * panel.setSwipeUpHandler(c), and io7.setSwipeUpHandler(WeakReference(c)).
      */
-    private static void installTriggerPanelHook(ClassLoader loader) {
+    private static void installTriggerPanelHook(ClassLoader loader, LauncherSymbols symbols) {
         try {
-            Class<?> g0Class = XposedHelpers.findClass("g0", loader);
-            Class<?> swipeBase = XposedHelpers.findClass("com.oplus.quickstep.gesture.c", loader);
-            Class<?> absSwipe = swipeBase.getSuperclass(); // i3
+            if (!symbols.isComplete()) throw new IllegalStateException("launcher symbol table incomplete");
+            Class<?> g0Class = XposedHelpers.findClass(symbols.predicateClass, loader);
+            Class<?> swipeBase = XposedHelpers.findClass(symbols.swipeHandlerClass, loader);
+            Class<?> absSwipe = swipeBase.getSuperclass();
             Class<?> recentsActivityClass = XposedHelpers.findClass("com.android.quickstep.RecentsActivity", loader);
             Class<?> multiTriggerClass = XposedHelpers.findClass(
                     "com.oplus.quickstep.rapidreaction.widget.MultiTriggerPanelView", loader);
@@ -133,16 +163,34 @@ public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
             Class<?> insetLpClass = XposedHelpers.findClass(
                     "com.android.launcher3.InsettableFrameLayout$LayoutParams", loader);
 
-            Field g0CaseField = XposedHelpers.findField(g0Class, "a");
-            Field g0TargetField = XposedHelpers.findField(g0Class, "b");
-            Field activityInterfaceField = XposedHelpers.findField(absSwipe, "B"); // wg0
-            Field mActivityField = XposedHelpers.findField(absSwipe, "X"); // StatefulActivity
-            Field triggerPanelField = XposedHelpers.findField(swipeBase, "a2"); // t97
-            Field isMultiPanelField = XposedHelpers.findField(swipeBase, "X1"); // boolean
+            // R8 renaming is positional: an unknown launcher build can keep our expected shape while the
+            // tokens now point at different classes. Compare the table's parent tokens with reality.
+            if (!symbols.swipeBaseClass.equals(absSwipe.getName())) {
+                throw new IllegalStateException("swipe base mismatch: table=" + symbols.swipeBaseClass
+                        + " actual=" + absSwipe.getName());
+            }
+            if (!symbols.recentsViewBaseClass.equals(io7Class.getName())) {
+                throw new IllegalStateException("recents view base mismatch: table=" + symbols.recentsViewBaseClass
+                        + " actual=" + io7Class.getName());
+            }
+
+            Field g0CaseField = XposedHelpers.findField(g0Class, symbols.predicateCaseField);
+            Field g0TargetField = XposedHelpers.findField(g0Class, symbols.predicateTargetField);
+            Field activityInterfaceField = XposedHelpers.findField(absSwipe, symbols.swipeActivityInterfaceField);
+            Field mActivityField = XposedHelpers.findField(absSwipe, symbols.swipeActivityField);
+            Field triggerPanelField = XposedHelpers.findField(swipeBase, symbols.triggerPanelField);
+            Field isMultiPanelField = XposedHelpers.findField(swipeBase, symbols.multiPanelFlagField);
             if (g0CaseField.getType() != int.class
                     || triggerPanelField.getType() != triggerBaseClass
                     || isMultiPanelField.getType() != boolean.class) {
                 throw new IllegalStateException("trigger panel field types mismatch");
+            }
+            // Instance fields, never static: a static hit means the token now names something else.
+            if (Modifier.isStatic(triggerPanelField.getModifiers())
+                    || Modifier.isStatic(isMultiPanelField.getModifiers())
+                    || Modifier.isStatic(g0CaseField.getModifiers())
+                    || Modifier.isStatic(mActivityField.getModifiers())) {
+                throw new IllegalStateException("trigger panel fields are unexpectedly static");
             }
 
             Method getCreatedActivity = XposedHelpers.findMethodExact(activityInterfaceField.getType(), "k");
@@ -198,7 +246,7 @@ public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
                         View panel = dragLayer.findViewWithTag(PANEL_TAG);
                         if (panel == null || !multiTriggerClass.isInstance(panel)) {
                             int layoutId = activity.getResources().getIdentifier(
-                                    "rapid_multi_trigger_panel_stub", "layout", TARGET_PACKAGE);
+                                    "rapid_multi_trigger_panel_stub", "layout", activePackage);
                             if (layoutId != 0) {
                                 panel = LayoutInflater.from(activity).inflate(layoutId, dragLayer, false);
                             } else {
@@ -245,7 +293,7 @@ public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
                     bindIfFallback(param.thisObject, true);
                 }
             });
-            HookSettings.log(TAG + "installed trigger panel hook (g0.test -> MultiTriggerPanelView)");
+            HookSettings.log(TAG + API_TAG + "installed trigger panel hook (g0.test -> MultiTriggerPanelView)");
         } catch (Throwable error) {
             HookSettings.log(TAG + "unsupported trigger panel API; no trigger panel hook installed");
             HookSettings.log(error);
@@ -254,6 +302,12 @@ public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
 
     /**
      * Hook 2: FallbackSwipeHandler (io3) setHomeScaleAndAlpha (K2) -> SurfaceProperties (wka) setShow (m).
+     *
+     * Showing the fallback home surface on every frame exposes the transparent third-party Home
+     * window while ColorOS still keeps the wallpaper layer off-screen (its recents transition hides
+     * WallpaperWindowToken and only re-enables it when the Home activity becomes visible to WMS).
+     * With DEFER_HOME_SURFACE the extra show is limited to the settled state (alpha/scale == 1) and
+     * re-issued once when the gesture finishes, so the surface is never left hidden.
      */
     private static void installSurfaceHook(ClassLoader loader) {
         try {
@@ -267,23 +321,94 @@ public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
             Method show = XposedHelpers.findMethodExact(properties, "m");
             Method transform = XposedHelpers.findMethodExact(
                     fallback, "K2", properties, target, float.class, float.class);
+            Method endRunningAnim = XposedHelpers.findMethodExact(swipeBase, "u", boolean.class);
+            Method finishToHome = XposedHelpers.findMethodExact(swipeBase, "v");
+
+            Handler mainHandler = new Handler(Looper.getMainLooper());
+            WeakHashMap<Object, Object> lastProperties = new WeakHashMap<>();
+            WeakHashMap<Object, Runnable> pendingShow = new WeakHashMap<>();
             AtomicBoolean reported = new AtomicBoolean();
             AtomicBoolean failed = new AtomicBoolean();
+
             XposedBridge.hookMethod(transform, new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     if (param.hasThrowable() || failed.get()) return;
                     try {
-                        show.invoke(param.args[0]);
+                        Object props = param.args[0];
+                        if (!HookSettings.deferHomeSurface()) {
+                            show.invoke(props);
+                            return;
+                        }
+                        float scale = (Float) param.args[2];
+                        float alpha = (Float) param.args[3];
+                        synchronized (lastProperties) {
+                            lastProperties.put(param.thisObject, props);
+                        }
+                        if (alpha >= 0.999f && scale >= 0.999f) {
+                            show.invoke(props);
+                            return;
+                        }
+                        // Still mid-gesture: keep the home leash hidden and arm a fallback so a
+                        // missed completion callback can never leave the home surface invisible.
+                        Object handler = param.thisObject;
+                        synchronized (pendingShow) {
+                            if (pendingShow.containsKey(handler)) return;
+                            Runnable fallbackShow = () -> {
+                                Object pending;
+                                synchronized (pendingShow) {
+                                    pendingShow.remove(handler);
+                                }
+                                synchronized (lastProperties) {
+                                    pending = lastProperties.get(handler);
+                                }
+                                if (pending == null) return;
+                                try {
+                                    show.invoke(pending);
+                                } catch (Throwable ignored) {
+                                }
+                            };
+                            pendingShow.put(handler, fallbackShow);
+                            mainHandler.postDelayed(fallbackShow, 900L);
+                        }
                         if (reported.compareAndSet(false, true)) {
-                            HookSettings.log(TAG + "fallback home surface visibility restored (wka.m)");
+                            HookSettings.log(TAG + "deferring fallback home surface until gesture settles");
                         }
                     } catch (Throwable error) {
                         reportFailure(failed, "surface", error);
                     }
                 }
             });
-            HookSettings.log(TAG + "installed surface hook (io3.K2 -> wka.m)");
+
+            XC_MethodHook finishShow = new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (failed.get() || !HookSettings.deferHomeSurface()) return;
+                    Object handler = param.thisObject;
+                    Object props;
+                    synchronized (lastProperties) {
+                        props = lastProperties.get(handler);
+                    }
+                    if (props == null) return;
+                    Runnable pending;
+                    synchronized (pendingShow) {
+                        pending = pendingShow.remove(handler);
+                    }
+                    if (pending != null) mainHandler.removeCallbacks(pending);
+                    mainHandler.post(() -> {
+                        try {
+                            show.invoke(props);
+                        } catch (Throwable error) {
+                            reportFailure(failed, "surface", error);
+                        }
+                    });
+                }
+            };
+            XposedBridge.hookMethod(endRunningAnim, finishShow);
+            XposedBridge.hookMethod(finishToHome, finishShow);
+
+            HookSettings.log(TAG + API_TAG + "installed surface hook (io3.K2 -> wka.m, defer="
+                    + HookSettings.deferHomeSurface() + ")");
         } catch (Throwable error) {
             HookSettings.log(TAG + "unsupported surface API; no surface hook installed");
             HookSettings.log(error);
@@ -324,7 +449,7 @@ public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
                     }
                 }
             });
-            HookSettings.log(TAG + "installed home target hook (i69.h)");
+            HookSettings.log(TAG + API_TAG + "installed home target hook (i69.h)");
         } catch (Throwable error) {
             HookSettings.log(TAG + "unsupported home target API; no home target hook installed");
             HookSettings.log(error);
@@ -408,7 +533,7 @@ public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
                     }
                 }
             });
-            HookSettings.log(TAG + "installed configuration hook (AbsSwipeUpHandler$1.onActivityDestroyed)");
+            HookSettings.log(TAG + API_TAG + "installed configuration hook (AbsSwipeUpHandler$1.onActivityDestroyed)");
         } catch (Throwable error) {
             HookSettings.log(TAG + "unsupported configuration API; no configuration hook installed");
             HookSettings.log(error);
@@ -458,7 +583,7 @@ public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
                         Intent home = (Intent) homeIntentField.get(observer);
                         if (home == null) return;
                         ComponentName component = home.getComponent();
-                        if (component == null || TARGET_PACKAGE.equals(component.getPackageName())) return;
+                        if (component == null || DefaultHomePolicy.isStock(component.getPackageName())) return;
 
                         Object amw = amwInstanceField.get(null);
                         ActivityManager.RunningTaskInfo task = amw != null
@@ -487,7 +612,7 @@ public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
                     }
                 }
             });
-            HookSettings.log(TAG + "installed home key hook (q97.H)");
+            HookSettings.log(TAG + API_TAG + "installed home key hook (q97.H)");
         } catch (Throwable error) {
             HookSettings.log(TAG + "unsupported home key API; no home key hook installed");
             HookSettings.log(error);
@@ -673,7 +798,7 @@ public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
                     }
                 }
             });
-            HookSettings.log(TAG + "installed gesture animation hook (c.D0 + io3.y1 + fo3.D)");
+            HookSettings.log(TAG + API_TAG + "installed gesture animation hook (c.D0 + io3.y1 + fo3.D)");
         } catch (Throwable error) {
             HookSettings.log(TAG + "unsupported gesture animation API; no gesture animation hook installed");
             HookSettings.log(error);
@@ -804,7 +929,7 @@ public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
                 }
             });
 
-            HookSettings.log(TAG + "installed landscape fix hook (un3.a + RecentsActivity NOSENSOR + io7.K2 reset)");
+            HookSettings.log(TAG + API_TAG + "installed landscape fix hook (un3.a + RecentsActivity NOSENSOR + io7.K2 reset)");
             installLandscapeFloatingHomeDeferHook(loader);
         } catch (Throwable error) {
             HookSettings.log(TAG + "unsupported landscape fix API; no landscape hook installed");
@@ -994,7 +1119,7 @@ public final class ColorOS17LauncherHook implements IXposedHookLoadPackage {
                 }
             });
 
-            HookSettings.log(TAG + "installed landscape floating-window deferred-Home hook (io3.L2 + c.g1 + c.v + n67.onAnimationCancel)");
+            HookSettings.log(TAG + API_TAG + "installed landscape floating-window deferred-Home hook (io3.L2 + c.g1 + c.v + n67.onAnimationCancel)");
         } catch (Throwable error) {
             HookSettings.log(TAG + "unsupported landscape deferred-Home API; skipping deferred-Home hook");
             HookSettings.log(error);

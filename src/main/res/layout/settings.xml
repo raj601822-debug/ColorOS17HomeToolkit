@@ -66,139 +66,122 @@
             android:id="@+id/recents_status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
+            android:layout_marginBottom="20dp"
             android:accessibilityLiveRegion="polite"
             android:alpha="0.75"
             android:text="@string/recents_hint"
             android:textSize="13sp" />
 
-        <Switch
-            android:id="@+id/keep_default_home"
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/setting_keep_default_home"
-            android:textSize="16sp" />
+            android:text="@string/always_on_title"
+            android:textSize="16sp"
+            android:textStyle="bold" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="12dp"
             android:alpha="0.7"
-            android:text="@string/setting_keep_default_home_summary"
+            android:text="@string/always_on_summary"
             android:textSize="13sp" />
-
-        <Switch
-            android:id="@+id/promote_swipe_task"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/setting_promote_swipe_task"
-            android:textSize="16sp" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            android:alpha="0.7"
-            android:text="@string/setting_promote_swipe_task_summary"
-            android:textSize="13sp" />
-
-        <Switch
-            android:id="@+id/trigger_panel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/setting_trigger_panel"
-            android:textSize="16sp" />
+            android:layout_marginBottom="6dp"
+            android:alpha="0.85"
+            android:text="@string/always_on_trigger_panel"
+            android:textSize="14sp" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            android:alpha="0.7"
-            android:text="@string/setting_trigger_panel_summary"
-            android:textSize="13sp" />
-
-        <Switch
-            android:id="@+id/fix_landscape"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/setting_fix_landscape"
-            android:textSize="16sp" />
+            android:layout_marginBottom="6dp"
+            android:alpha="0.85"
+            android:text="@string/always_on_fix_landscape"
+            android:textSize="14sp" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            android:alpha="0.7"
-            android:text="@string/setting_fix_landscape_summary"
-            android:textSize="13sp" />
-
-        <Switch
-            android:id="@+id/niagara_a11y_keep_alive"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/setting_niagara_a11y_keep_alive"
-            android:textSize="16sp" />
+            android:layout_marginBottom="6dp"
+            android:alpha="0.85"
+            android:text="@string/always_on_defer_home_surface"
+            android:textSize="14sp" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            android:alpha="0.7"
-            android:text="@string/setting_niagara_a11y_keep_alive_summary"
-            android:textSize="13sp" />
-
-        <Switch
-            android:id="@+id/gestures"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/setting_skip_gestures"
-            android:textSize="16sp" />
+            android:layout_marginBottom="6dp"
+            android:alpha="0.85"
+            android:text="@string/always_on_keep_default_home"
+            android:textSize="14sp" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            android:alpha="0.7"
-            android:text="@string/setting_skip_gestures_summary"
-            android:textSize="13sp" />
-
-        <Switch
-            android:id="@+id/buttons"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/setting_skip_buttons"
-            android:textSize="16sp" />
+            android:layout_marginBottom="6dp"
+            android:alpha="0.85"
+            android:text="@string/always_on_niagara_a11y"
+            android:textSize="14sp" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            android:alpha="0.7"
-            android:text="@string/setting_skip_buttons_summary"
-            android:textSize="13sp" />
+            android:layout_marginBottom="6dp"
+            android:alpha="0.85"
+            android:text="@string/always_on_skip_gestures"
+            android:textSize="14sp" />
 
-        <Switch
-            android:id="@+id/logs"
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/setting_logs"
-            android:textSize="16sp" />
+            android:layout_marginBottom="6dp"
+            android:alpha="0.85"
+            android:text="@string/always_on_skip_buttons"
+            android:textSize="14sp" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="20dp"
+            android:alpha="0.85"
+            android:text="@string/always_on_logs"
+            android:textSize="14sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/copy_diagnostics"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minHeight="48dp"
+                android:text="@string/copy_diagnostics" />
+
+            <Button
+                android:id="@+id/open_source"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minHeight="48dp"
+                android:text="@string/open_source" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/version_line"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:layout_marginBottom="8dp"
             android:alpha="0.7"
-            android:text="@string/setting_logs_summary"
-            android:textSize="13sp" />
+            android:textSize="12sp" />
 
         <TextView
             android:layout_width="match_parent"

@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.c17launcherfix"
-    android:versionCode="6"
-    android:versionName="1.4.0-c17.5.5">
+    android:versionCode="15"
+    android:versionName="1.6.2-c17.5.5">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
 
@@ -11,6 +11,7 @@
         android:allowBackup="false"
         android:icon="@drawable/ic_home"
         android:hasCode="true"
+        android:localeConfig="@xml/locales_config"
         android:supportsRtl="true">
 
         <activity

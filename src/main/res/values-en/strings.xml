@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">ColorOS 17 Launcher Fix</string>
+    <string name="module_description">Small-window / split-screen gestures, seamless landscape small-window transitions, and Niagara accessibility keep-alive for third-party launchers (e.g. Niagara) on ColorOS 17 (OplusLauncher 17.5.5)</string>
+    <string name="settings_subtitle">Adapted for OplusLauncher 17.5.5 (PJ110 / ColorOS 17). All fixes are enabled by default and need no configuration; system framework-side enhancements (landscape small window, accessibility keep-alive, default-launcher pinning, and horizontal-scroll sorting) require checking &quot;System Framework (android)&quot; in LSPosed and rebooting to take effect.</string>
+    <string name="recents_title">Recents style</string>
+    <string name="recents_current">Current setting: %1$s</string>
+    <string name="recents_read_unavailable">Failed to read current style</string>
+    <string name="recents_stacked">Stacked</string>
+    <string name="recents_tiled">Tiled</string>
+    <string name="recents_default">Follow system default</string>
+    <string name="recents_unknown">Unknown</string>
+    <string name="recents_hint">Requires checking &quot;System Launcher&quot; in LSPosed and granting Root to this app. Selecting a style reloads the system launcher; no phone reboot needed.</string>
+    <string name="recents_applying">Applying style…</string>
+    <string name="recents_applied">Saved and system launcher reloaded. Open Recents to confirm the actual layout.</string>
+    <string name="recents_root_unavailable">Root or Shizuku unavailable. Grant Root, or install Shizuku and grant this app permission, then retry.</string>
+    <string name="recents_write_failed">Style write or read-back verification failed; system launcher was not reloaded.</string>
+    <string name="recents_reload_failed">Style saved, but reloading the system launcher failed. Tap the current style again to retry.</string>
+    <string name="recents_timed_out">Operation timed out. Check Root authorization and the current setting, then retry.</string>
+    <string name="always_on_title">Fixes enabled by default</string>
+    <string name="always_on_summary">The items below take effect automatically when the module loads and have no toggles; to disable one, disable this module in LSPosed.</string>
+    <string name="always_on_trigger_panel">· Small-window / split-screen swipe-up gestures (injects native MultiTriggerPanelView)</string>
+    <string name="always_on_fix_landscape">· Landscape gestures, small-window transition discontinuity, and panel offset fixes</string>
+    <string name="always_on_defer_home_surface">· Deferred home surface display (eliminates the black screen when returning home)</string>
+    <string name="always_on_keep_default_home">· Pin third-party default launcher</string>
+    <string name="always_on_niagara_a11y">· Niagara accessibility keep-alive (requires system framework)</string>
+    <string name="always_on_skip_gestures">· Skip full-screen gesture return-to-home animation</string>
+    <string name="always_on_skip_buttons">· Skip 3-button navigation Home animation</string>
+    <string name="always_on_logs">· Log module output (tag C17LauncherFix)</string>
+    <string name="version_line">Module version %1$s</string>
+    <string name="copy_diagnostics">Copy diagnostics</string>
+    <string name="open_source">Open source</string>
+    <string name="diagnostics_copied">Diagnostics copied to clipboard</string>
+    <string name="diagnostics_failed">Clipboard unavailable</string>
+    <string name="no_browser">No app available to open the link</string>
+    <string name="core_fix_note">Persistent fixes: home-layer setShow() completion, gesture retention across navigation-switch rebuild, and in-launcher Home animation fix.</string>
+</resources>

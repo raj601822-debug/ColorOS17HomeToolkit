@@ -31,6 +31,13 @@ public final class RecentsStyleTest {
         expect(RecentsStyle.Result.INVALID_STYLE, RecentsStyle.apply("stacked; unexpected", command -> {
             throw new AssertionError("Unrecognized styles must never start a shell");
         }));
+        List<String> altCommands = new ArrayList<>();
+        expect(RecentsStyle.Result.APPLIED, RecentsStyle.apply("tiled", "com.oppo.launcher", command -> {
+            altCommands.add(command);
+            return 0;
+        }));
+        expect(true, altCommands.get(0).contains("am force-stop --user \"$user\" com.oppo.launcher"));
+        expect(false, altCommands.get(0).contains("com.android.launcher"));
         expect(RecentsStyle.Result.ROOT_UNAVAILABLE, RecentsStyle.apply("stacked", command -> 1));
         expect(RecentsStyle.Result.ROOT_UNAVAILABLE, RecentsStyle.apply("stacked", command -> {
             throw new IOException("su unavailable");

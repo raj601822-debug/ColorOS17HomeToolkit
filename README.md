@@ -1,8 +1,8 @@
 # ColorOS 17 Launcher Fix
 
-面向 **ColorOS 17（`OplusLauncher 17.5.5`）** 的 Xposed / LSPosed 模块，修复使用第三方桌面（如 **Niagara Launcher**）时缺失原生上滑小窗/分屏手势、横屏手势闪烁与横屏上滑小窗动画割裂、返回桌面可见性异常等问题，并提供可选的 **Niagara 锁屏无障碍保活**。
+面向 **ColorOS 17（`OplusLauncher 17.5.5`）** 的 Xposed / LSPosed 模块，修复使用第三方桌面（如 **Niagara Launcher**）时缺失原生上滑小窗/分屏手势、横屏手势闪烁与横屏上滑小窗动画割裂、返回桌面可见性异常等问题，并默认启用 **Niagara 锁屏无障碍保活**。所有修复项随模块加载自动生效，设置页不再提供开关。
 
-> An Xposed/LSPosed module for **ColorOS 17 (`OplusLauncher 17.5.5`)** fixing third-party launcher gestures (Niagara, etc.): restores OEM floating-window/split-screen swipe-up panel, fixes landscape gesture rotation flicker & fractured landscape-to-floating-window transitions, restores Home surface visibility, and provides optional Niagara accessibility keep-alive.
+> An Xposed/LSPosed module for **ColorOS 17 (`OplusLauncher 17.5.5`)** fixing third-party launcher gestures (Niagara, etc.): restores OEM floating-window/split-screen swipe-up panel, fixes landscape gesture rotation flicker & fractured landscape-to-floating-window transitions, restores Home surface visibility, and keeps the Niagara accessibility service alive by default. Every fix is always on; the settings screen exposes no toggles.
 
 ---
 
@@ -17,32 +17,51 @@
 - **延迟横屏小窗/分屏期间的 Home 拉起**：拦截 `FallbackSwipeHandler` 在横屏触发小窗/分屏时于 `T = 0ms` 抢跑拉起竖屏第三方桌面的行为，待 420ms 横屏缩小淡出动画及旋屏衔接完成后再无动画拉起桌面到小窗背后。
 - **系统框架侧原生衔接（需勾选 `系统框架`）**：放行 `FlexibleTaskController.isFixRotationLandScapeRecentToFlexible`、`DisplayContentExtImpl.isLauncherActivity` 及 `FlexibleTaskController` 固定旋转判断对第三方 Home / `RecentsActivity` 的识别，恢复 ColorOS 原生 `32768` 横屏转竖屏小窗平滑淡入。
 
-### 3. Niagara 无障碍保活（`android`，可选开关）
+### 3. Niagara 无障碍保活（`android`，默认启用）
 - 针对 Niagara 锁屏无障碍服务（`bitpit.launcher/bitpit.launcher.lock_screen.LockScreenService`），在 `system_server` 内采用事件驱动守护（零轮询、独立后台 `HandlerThread`、指数退避与冷却）：
   - 监听 `Settings.Secure` 无障碍设置、包变化及开机/解锁广播，开关被系统清掉时自动恢复；
   - Hook `AccessibilityUserState.serviceDisconnectedLocked`，当服务异常断开或进入故障态（`mCrashedServices`）时，优先直接清除故障标记并触发 `onUserStateChangedLocked(userState, true)` 无感重绑，若 4 秒后仍未绑定再降级走开关切换重绑。
-- 在模块设置页关闭该开关后，会自动注销监听，方便手动关闭无障碍。
+- 保活默认常开、不提供开关；需要临时停用时，在 LSPosed 中停用本模块（或取消「系统框架」作用域）后重启。
 
 ### 4. 常驻与可选桌面动画修复（`com.android.launcher`）
 - **返回桌面图层可见性**：在 `FallbackSwipeHandler.setHomeScaleAndAlpha` 后补齐 `SurfaceProperties.setShow()`。
 - **关闭动画目标保护**：防止底层 Home 被错误纳入 `SWIPE_TO_HOME` 应用关闭缩放动画。
 - **配置变更手势保留**：在 `RecentsActivity` 因配置变更重建时保留当前 `FallbackSwipeHandler`。
-- **三键 Home 修复 & 可选跳过手势/按键收尾动画**：可在模块设置页按需开关（跳过手势动画严格避开小窗/分屏/胶囊触发状态）。
+- **三键 Home 修复 & 跳过手势/按键收尾动画**：默认全部启用，不提供开关（跳过手势动画严格避开小窗/分屏/胶囊触发状态）。
 
 ---
 
-### 5. 固化默认桌面与横滑任务排序（v1.4.0，可分别开关）
+### 5. Niagara 原生多任务与最近任务深度适配（v1.5.1，仅针对 `bitpit.launcher`）
+- **原生双小窗配额恢复**（`PanoramaHomeHook`）：拦截系统桌面在检测到 Niagara 为默认桌面时将 `panoramic_forced_disable_state` 降级写为 `1` 的行为，保持原生 `maxFlexibleTaskNum = 2` 双浮窗配额。
+- **横屏转小窗后最近任务偶发平铺修复**（`RecentsLayoutPresetHook`）：ColorOS 17 上滑手势会把 `LayoutEffectEngineManager` 切到 `LINEAR`；当手势结束在浮窗或桌面时，`FallbackRecentsView` 缺少原生桌面状态控制器的预设复位。在 `FallbackRecentsView` 状态稳定与手势结束节点按需恢复 `ActivePreset.STACK`（不干扰拖拽过渡与用户主动选择的平铺模式）。
+- **Niagara 桌面主页卡片全路径拦截**（`RecentsHomeCardHook`）：同时拦截 `io7.N1` 任务组绑定、`FallbackRecentsView.W2` stub 卡片创建，以及 `FallbackRecentsView.E2(null, RECENTS, ...)` 后残留 `C6` 的清理；保留 Niagara 设置页卡片与分屏任务组。
+- **QQ 浮窗最近任务预览上下黑边修复**（`RecentsThumbnailHook`）：在 QQ 浮窗缩略图满足比例居中裁切条件时，同步清空异形裁切、应用 cover 缩放，并临时绕过 `OplusTaskThumbnailViewImpl.onDraw` 的浮窗内缩绘制分支（视图复用时还原原值）。
+- **堆叠模式偶发超大卡片遮挡「清除」修复**（`RecentsTaskScaleHook`）：点击最近任务卡片启动应用时，`k49.f` 会将卡片的 `NativeScale`（`MultiPropertyFactory` slot 2）拉大至全屏比例（约 `1.54x`）；堆叠模式下 `OplusStackTaskView.A()` 为保住 `translationZ` 跳过了 `super.A()`，且 Stack V2 曲线只写 slot 3、重进最近任务时 `k29` 只复位第 0 张卡，导致复用到非第 0 张的卡片叠加为约 `1.46x` 铺满背后并盖住「清除」按钮。在非启动/非按压态下于 `OplusStackTaskView.A()`、任务绑定及 `FallbackRecentsView` 稳态节点自动归位 `NativeScaleX/Y` 与 `J` 为 `1.0f`。
+
+### 6. 固化第三方默认桌面（v1.4.0，默认启用）
 
 - **固化第三方默认桌面**（`android`）：在系统设置选好第三方默认桌面后，避免厂商的强制默认逻辑把 `HOME` 请求导向系统桌面。不锁死指定包、不修改 HOME 角色或厂商配置，仍可手动切换到其他桌面。专注模式、没有可用第三方候选等情况保留系统行为。
-- **横滑任务排序**（`com.android.launcher` + `android`）：沿用原生手势和动画。底部横滑切到第 3 个及之后的全屏任务并连续停留 2.5 秒后，尝试将该任务提到最近任务首位；中途离开、锁屏或任务已被原厂提前移到前两位时跳过。它改变的是任务顺序，不改变堆叠／平铺布局，不接管输入，也不重新启动应用。
-- 两项默认关闭，只适配 PJZ110（ColorOS 17 / API 37，OplusLauncher 17.5.5）。首次升级后保持 LSPosed 的「系统桌面」和「系统框架」作用域并重启手机，再按需开关。不要同时开启其他模块的同类功能。
-- 真机验收：先确认 Niagara 和系统桌面可手动双向切换，并验证手势与三键 Home。再准备至少三个全屏任务，横滑至第 3 个及之后，分别检查停留不足 2.5 秒、停留超过 2.5 秒、中途离开／锁屏及前两项互切；用 `dumpsys activity recents` 和 `C17LauncherFix[quick-switch]` 日志核对实际排序。最后回归堆叠／平铺、上滑小窗和分屏。
+- 默认启用、不提供开关，只适配 PJZ110（ColorOS 17 / API 37，OplusLauncher 17.5.5）。首次升级后保持 LSPosed 的「系统桌面」和「系统框架」作用域并重启手机即可。不要同时启用其他模块的同类功能。
+- 真机验收：确认 Niagara 和系统桌面可手动双向切换，返回桌面始终落在选定的第三方桌面；再回归手势、三键 Home、堆叠／平铺、上滑小窗和分屏。
+
+### 7. 桌面拉起应用不再弹「想要打开」确认（v1.6.0 起，需系统框架）
+
+- ColorOS 的应用间跳转拦截在 `system_server` 侧由 `com.android.server.wm.OplusAppStartConfirmManager#checkStartActivityForConfirm` 决定：返回 `null` 表示「本次不需要确认」，返回非 `null` 才会拉起 `com.oplus.securitypermission` 的确认界面。ColorOS 17 该界面只有「30 天内允许 / 仅本次允许 / 取消」，**没有**「始终允许打开」勾选框，因此第三方桌面用户每拉起一次应用就被问一次。
+- 本模块在 `android` 作用域 hook 该方法：**调用方是当前默认桌面**时把返回值置空直接放行；非桌面发起的跳转保持原生拦截，应用内广告跳转仍会被询问。
+- 调用方判定以运行时解析的默认 HOME 包名为准（`getHomeActivities`，失败退回 `resolveActivity(CATEGORY_HOME)`），因此 Niagara、系统桌面、其它第三方桌面都适用；写死包名只在解析失败时兜底。
+- 不需要给模块新增 LSPosed 作用域，也不需要额外安装模块或在对话框中手工勾选。找不到目标类/方法时只记录日志并保留原生行为，不影响正常启动。
 
 ---
 
 ## 适用环境与版本说明
 
 - **实测环境**：OnePlus / OPPO ColorOS 17（PJZ110），系统桌面 `com.android.launcher` **`17.5.5`（`versionCode = 170050005`）**，第三方桌面 Niagara Launcher。
+- **v1.6.2 变更**：应用间跳转确认旁路的调用方判定改为运行时解析默认 HOME（`getHomeActivities` → `resolveActivity(CATEGORY_HOME)` 兜底），写死包名仅在解析失败时降级；新增一次性诊断日志（实参类型、`args[3..5]`、HOME 包名与 `arg0.isHome`），便于换机型时一轮定位。
+- **v1.6.0 变更**：新增「桌面拉起应用不再弹『想要打开』确认」（system_server 侧 hook `OplusAppStartConfirmManager#checkStartActivityForConfirm`），只旁路桌面发起的跳转，非桌面跳转维持原生拦截。
+- **v1.5.5 变更**：按跨家族审阅结论加固——Shizuku 通道给 `waitFor` 加 30s 超时并在超时后销毁远端进程；`LauncherSymbols` 增加父类 token 与字段静态性校验，符号错位时只禁用该 hook；force-stop 恢复改为 1.5s/5s/17s 三次复检，并在仍未绑定时拉起一次 Niagara 以解除系统的 stopped 状态；健康检查请求不再因「已有排程」被丢弃；模块刚装好时不再向桌面日志刷 provider 缺失。
+- **v1.5.4 变更**：桌面侧同时支持 `com.android.launcher` 与 `com.oppo.launcher`；版本号不符时不再整体放弃 hook，改由每个 hook 自校验结构、失败只禁用自己；混淆符号集中到 `LauncherSymbols` 版本表；最近任务样式改用 Root→Shizuku 双通道；无障碍保活新增 force-stop 观察式恢复与抖动抑制；设置页新增「复制诊断信息 / 打开源码」并补英文资源。
+- **v1.5.3 变更**：移除横滑任务排序功能（`QuickSwitchHook` / `QuickSwitchServer` / `SwipeTaskPromotion` 及其单测全部删除，system_server 侧不再注册相关广播），底部横滑恢复系统原生行为。
+- **v1.5.2 变更**：全部修复项改为默认启用并移除设置页开关（设置页仅保留最近任务样式），避免误关造成半修复状态；旧版本中手动关闭过的项目在升级后同样恢复启用。
 - **版本安全保护**：桌面侧 Hook 依赖 `OplusLauncher 17.5.5` 的 R8 混淆符号。模块启动时会校验 `com.android.launcher` 的 `versionCode`；**版本不匹配时会自动跳过桌面侧 Hook，不会导致系统桌面崩溃**。
 - 系统框架侧 Hook（`SystemServerHook` / `NiagaraAccessibilityGuard`）针对未混淆的 `com.android.server.wm.*` 与 `com.android.server.accessibility.*` 类，跨小版本兼容性相对更好，但仍建议在 ColorOS 17 实测使用。
 
@@ -55,14 +74,17 @@
    - 勾选 **系统桌面 (`com.android.launcher`)**（必选）
    - 勾选 **系统框架 (`android`)**（推荐：启用横屏小窗原生 `32768` 衔接、第三方桌面无缝旋转与 Niagara 无障碍保活）
 3. 仅更新桌面侧时重启 `com.android.launcher` 即可生效；首次勾选/更新 **系统框架 (`android`)** 后需**重启手机一次**。
-4. 可从桌面图标或 LSPosed 模块设置入口打开设置页，以下原有开关即时热更新：
-   - 启用小窗 / 分屏上滑手势（默认开）
-   - 修复横屏手势、小窗过渡割裂与面板偏移（默认开）
-   - Niagara 无障碍保活（默认开，需系统框架作用域）
-   - 跳过全面屏手势返回桌面动画（默认关）
-   - 跳过三键导航 Home 动画（默认关）
-   - 记录模块日志（默认开，LSPosed 日志标签 `C17LauncherFix`）
-5. **最近任务样式**：在 LSPosed 勾选「系统桌面」，在 Root 管理器（如 KernelSU、Magisk、APatch）中为本应用授权，然后在设置页点击「堆叠」或「平铺」。应用通过通用 `su` 写入并回读当前用户的 `key_recent_style`，成功后重载系统桌面，无需重启手机。
+4. 设置页只保留「最近任务样式」一项操作。以下修复随模块加载自动生效，**不提供开关**（需系统框架作用域的项目已标注）：
+   - 小窗 / 分屏上滑手势
+   - 横屏手势、小窗过渡割裂与面板偏移修复（需系统框架）
+   - 延迟显示桌面表面（消除返回桌面黑屏）
+   - 固化第三方默认桌面（需系统框架）
+   - 桌面拉起应用跳过「想要打开」确认（需系统框架）
+   - Niagara 无障碍保活（需系统框架）
+   - 跳过全面屏手势返回桌面动画
+   - 跳过三键导航 Home 动画
+   - 模块日志（LSPosed 日志标签 `C17LauncherFix`）
+5. **最近任务样式**：在 LSPosed 勾选「系统桌面」，并为本应用授予 **Root**（或安装并授权 **Shizuku**，二者其一），然后在设置页点击「堆叠」或「平铺」。应用通过 root / Shizuku 写入并回读当前用户的 `key_recent_style`，成功后重载系统桌面，无需重启手机。设置页底部「复制诊断信息」会输出模块版本、机型、默认桌面与当前样式，报障时一并附上即可。
    - **Niagara 兼容范围**：PJZ110、OplusLauncher 17.5.5（`170050005`），且 Niagara 为默认桌面。原厂 Launcher 在这条路径会忽略堆叠设置；兼容 Hook 仅在该场景选择「堆叠」时启用原生堆叠，选择「平铺」则保留原厂判断。无需安装旧 `recent_style_switcher` 模块，也不修改默认桌面或新增 LSPosed 作用域。
 
 ---
@@ -74,13 +96,21 @@ src/main/
 ├── AndroidManifest.xml
 ├── assets/xposed_init
 ├── java/io/github/c17launcherfix/
-│   ├── ColorOS17LauncherHook.java      # 入口与 com.android.launcher 全部桌面侧 Hook
-│   ├── SystemServerHook.java           # system_server 侧 WM 无缝旋转/小窗衔接 + AMS Hook
+│   ├── ColorOS17LauncherHook.java      # 入口、版本校验与桌面侧核心手势/动画 Hook
+│   ├── NiagaraCompatGate.java          # PJZ110 (API 37) + Niagara 统一门控与默认桌面读取
+│   ├── PanoramaHomeHook.java           # 保持 Niagara 原生 Panorama 双小窗配额
+│   ├── RecentsStackHook.java           # Niagara 堆叠最近任务能力放行
+│   ├── RecentsLayoutPresetHook.java    # FallbackRecentsView 堆叠预设复位（防偶发平铺）
+│   ├── RecentsHomeCardHook.java        # Niagara 主页占位卡拦截与 C6 清理
+│   ├── RecentsThumbnailHook.java       # QQ 浮窗最近任务预览黑边修复
+│   ├── RecentsTaskScaleHook.java       # 堆叠模式残留 NativeScale 超大卡片修复
+│   ├── SystemServerHook.java           # system_server 侧 WM 无缝旋转/小窗衔接与默认桌面固化
+│   ├── AppStartConfirmHook.java        # system_server 侧跳过桌面发起跳转的「想要打开」确认
 │   ├── NiagaraAccessibilityGuard.java  # Niagara 无障碍事件驱动保活与直连重绑
-│   ├── HookSettings.java               # 跨进程配置读取与 ContentObserver 热更新
-│   ├── ModuleSettings.java             # DeviceProtectedStorage 配置定义
-│   ├── SettingsProvider.java           # 只读跨进程配置 ContentProvider
-│   └── SettingsActivity.java           # 原生设置界面
+│   ├── *Policy.java / RecentsStyle.java# 纯 Java 策略逻辑（配 tests/ 宿主单元测试）
+│   ├── LauncherSymbols.java            # OplusLauncher 混淆符号版本表（新增版本只改一处）
+│   ├── PrivilegedShell.java            # Root→Shizuku 双通道 privileged shell
+│   └── HookSettings / ModuleSettings / SettingsProvider / SettingsActivity
 └── res/
     ├── layout/settings.xml
     └── values/{arrays,strings,styles}.xml
@@ -122,7 +152,8 @@ KEYSTORE=/path/to/your.jks KEY_ALIAS=your_alias KEYSTORE_PASS=... KEY_PASS=... \
 ## 致谢 (Credits)
 
 - 返回桌面图层可见性、配置重建保护、三键/手势动画修复思路及轻量设置架构受 [xieincz/Home_Visibility_Fix](https://github.com/xieincz/Home_Visibility_Fix)（MIT License）启发。
-- `system_server` 内事件驱动无障碍保活与退避冷却设计受 [Mangi-11/Eta](https://github.com/Mangi-11/Eta)（GPL-3.0 License）启发。
+- `system_server` 内事件驱动无障碍保活与退避冷却设计受 [Mangi-11/Eta](https://github.com/Mangi-11/Eta)（GPL-3.0 License）启发；force-stop 观察式恢复与抖动抑制参考 [jiemo9527/A11yKeeper](https://github.com/jiemo9527/A11yKeeper)。
+- 「按类型签名查找、不认混淆名」的做法参考 [Kepsilent/noclearbtn-module](https://github.com/Kepsilent/noclearbtn-module)；Root→Shizuku 双通道重启参考 [Tacrine/cos-gesture](https://github.com/Tacrine/cos-gesture)。
 - 最近任务样式开关参考 Eta 的 `recent_style_switcher` KernelSU 模块。
 
 ## License

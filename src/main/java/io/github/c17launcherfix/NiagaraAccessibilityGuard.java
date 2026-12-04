@@ -25,6 +25,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
 /**
@@ -46,6 +48,13 @@ final class NiagaraAccessibilityGuard {
     private static final long BACKOFF_RESET_MS = 60_000L;
     private static final long HEALTH_CHECK_DELAY_MS = 4_000L;
     private static final long LOG_THROTTLE_MS = 10_000L;
+    /** Flap guard: too many recoveries in a short window means something keeps killing the service. */
+    private static final long FLAP_WINDOW_MS = 120_000L;
+    private static final int FLAP_COUNT = 4;
+    private static final long FLAP_COOLDOWN_MS = 60_000L;
+    private static final long FORCE_STOP_RECOVERY_DELAY_MS = 1_500L;
+    /** A force-stopped package stays stopped for a moment; one health check is not enough. */
+    private static final long[] FORCE_STOP_RECHECK_OFFSETS_MS = {0L, 5_000L, 12_000L};
 
     private static final Uri URI_ENABLED_SERVICES =
             Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
@@ -62,6 +71,7 @@ final class NiagaraAccessibilityGuard {
 
     private final AtomicBoolean restoreScheduled = new AtomicBoolean();
     private final AtomicBoolean healthCheckScheduled = new AtomicBoolean();
+    private final AtomicBoolean healthCheckPending = new AtomicBoolean();
     private final AtomicBoolean rebindInProgress = new AtomicBoolean();
 
     private ContentObserver settingsObserver;
@@ -76,6 +86,14 @@ final class NiagaraAccessibilityGuard {
 
     private int rebindAttempts;
     private long rebindLastAttemptUptime;
+
+    private long flapWindowStartUptime;
+    private int flapCount;
+    private long lastRecoveryUptime;
+    private volatile long flapCooldownUntilUptime;
+    private final AtomicBoolean cooldownRecheckScheduled = new AtomicBoolean();
+    private volatile boolean forceStopGuardInstalled;
+    private final AtomicBoolean forceStopRecoveryScheduled = new AtomicBoolean();
 
     private long lastInfoLogUptime;
     private long lastWarnLogUptime;
@@ -116,6 +134,7 @@ final class NiagaraAccessibilityGuard {
         HookSettings.initializeForSystemServer(this.context, handler, this::onModuleSettingsChanged);
         handler.post(() -> {
             HookSettings.reload(true);
+            installForceStopGuard();
             syncWatchersAndCheck("boot_phase_" + phase);
         });
     }
@@ -281,12 +300,23 @@ final class NiagaraAccessibilityGuard {
     private void scheduleHealthCheck(String reason, long delayMs) {
         Handler handler = this.bgHandler;
         if (handler == null) return;
-        if (!this.healthCheckScheduled.compareAndSet(false, true)) return;
+        if (!this.healthCheckScheduled.compareAndSet(false, true)) {
+            // A check is already queued. Remember that another one is wanted so a state change that
+            // lands while the first check runs is not silently dropped.
+            this.healthCheckPending.set(true);
+            return;
+        }
 
         boolean posted = handler.postDelayed(() -> {
             this.healthCheckScheduled.set(false);
-            if (!HookSettings.niagaraA11yKeepAlive() || this.rebindInProgress.get()) return;
-            checkAndRecoverConnection(reason, true);
+            if (!HookSettings.niagaraA11yKeepAlive() || this.rebindInProgress.get()) {
+                if (this.rebindInProgress.get()) this.healthCheckPending.set(true);
+            } else {
+                checkAndRecoverConnection(reason, true);
+            }
+            if (this.healthCheckPending.compareAndSet(true, false)) {
+                scheduleHealthCheck("follow_up_" + reason, HEALTH_CHECK_DELAY_MS);
+            }
         }, delayMs);
         if (!posted) {
             this.healthCheckScheduled.set(false);
@@ -329,9 +359,136 @@ final class NiagaraAccessibilityGuard {
         }
     }
 
+    /**
+     * ColorOS removes a package's accessibility services from Settings.Secure when that package is
+     * force-stopped, which looks exactly like the user disabling them. Cleaning apps, battery managers
+     * and manual force-stops then fight our keep-alive.
+     *
+     * <p>We deliberately observe instead of rewriting the force-stop arguments: stripping the package
+     * before the call would leave AMS with a dead connection still listed under mBoundServices, which
+     * makes our own state probe read BOUND and skip the rebind. Restoring the switch afterwards keeps
+     * AMS state consistent; the toggle may flicker once, which is acceptable for a repair module.
+     */
+    private void installForceStopGuard() {
+        if (this.forceStopGuardInstalled) return;
+        Object amsInstance = this.ams;
+        if (amsInstance == null) return;
+        try {
+            ClassLoader loader = amsInstance.getClass().getClassLoader();
+            Class<?> amsClass = loader != null
+                    ? XposedHelpers.findClass("com.android.server.accessibility.AccessibilityManagerService", loader)
+                    : Class.forName("com.android.server.accessibility.AccessibilityManagerService");
+            Set<?> hooks = XposedBridge.hookAllMethods(amsClass, "onPackagesForceStoppedLocked",
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            if (!HookSettings.niagaraA11yKeepAlive()) return;
+                            if (containsTarget(param.args)) scheduleForceStopRecovery();
+                        }
+                    });
+            if (hooks.isEmpty()) {
+                HookSettings.log(TAG + "onPackagesForceStoppedLocked not found; force-stop guard inactive");
+            } else {
+                this.forceStopGuardInstalled = true;
+                HookSettings.log(TAG + "installed force-stop watcher (" + hooks.size() + " overloads)");
+            }
+        } catch (Throwable error) {
+            logWarn("failed to install force-stop guard", error);
+        }
+    }
+
+    private static boolean containsTarget(Object[] args) {
+        for (Object arg : args) {
+            if (arg instanceof String[]) {
+                for (String name : (String[]) arg) {
+                    if (TARGET_PACKAGE.equals(name)) return true;
+                }
+            } else if (arg instanceof Collection) {
+                for (Object name : (Collection<?>) arg) {
+                    if (TARGET_PACKAGE.equals(name)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void scheduleForceStopRecovery() {
+        Handler handler = this.bgHandler;
+        if (handler == null) return;
+        if (!this.forceStopRecoveryScheduled.compareAndSet(false, true)) return;
+        handler.postDelayed(() -> {
+            this.forceStopRecoveryScheduled.set(false);
+            if (!HookSettings.niagaraA11yKeepAlive()) return;
+            logInfo("Niagara was force-stopped; scheduling rebind checks");
+            resetRebindBackoff();
+            for (long offset : FORCE_STOP_RECHECK_OFFSETS_MS) {
+                final long at = offset;
+                handler.postDelayed(() -> scheduleHealthCheck("force_stopped_+" + at, HEALTH_CHECK_DELAY_MS), at);
+            }
+            // A force-stopped package stays in the stopped state: restoring the settings switch alone
+            // cannot bind the service. Re-launch the launcher once so the stopped state clears.
+            handler.postDelayed(() -> {
+                if (!HookSettings.niagaraA11yKeepAlive()) return;
+                if (inspectAmsConnectionState() == ConnectionState.BOUND) return;
+                tryUnstopTarget(this.context);
+                scheduleHealthCheck("post_relaunch", HEALTH_CHECK_DELAY_MS);
+            }, 5_000L);
+        }, FORCE_STOP_RECOVERY_DELAY_MS);
+    }
+
+    /** Clears the force-stopped state by starting the launcher's own entry activity. */
+    private void tryUnstopTarget(Context ctx) {
+        if (ctx == null) return;
+        long token = Binder.clearCallingIdentity();
+        try {
+            Intent launch = ctx.getPackageManager().getLaunchIntentForPackage(TARGET_PACKAGE);
+            if (launch == null) return;
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(launch);
+            logInfo("relaunched Niagara to clear its force-stopped state");
+        } catch (Throwable error) {
+            logWarn("failed to relaunch Niagara after force-stop", error);
+        } finally {
+            Binder.restoreCallingIdentity(token);
+        }
+    }
+
+    private boolean inFlapCooldown() {
+        long remaining = this.flapCooldownUntilUptime - SystemClock.elapsedRealtime();
+        if (remaining <= 0) return false;
+        // Cooldown must not swallow a still-broken service: verify again once it expires.
+        Handler handler = this.bgHandler;
+        if (handler != null && this.cooldownRecheckScheduled.compareAndSet(false, true)) {
+            handler.postDelayed(() -> {
+                this.cooldownRecheckScheduled.set(false);
+                scheduleHealthCheck("post_flap_cooldown", HEALTH_CHECK_DELAY_MS);
+            }, remaining + 500L);
+        }
+        return true;
+    }
+
+    private void recordRecovery(String reason) {
+        long now = SystemClock.elapsedRealtime();
+        // One logical recovery can hit both the direct rebind and the toggle fallback; count it once.
+        if (now - this.lastRecoveryUptime < 1_000L) return;
+        this.lastRecoveryUptime = now;
+        if (now - this.flapWindowStartUptime > FLAP_WINDOW_MS) {
+            this.flapWindowStartUptime = now;
+            this.flapCount = 0;
+        }
+        this.flapCount++;
+        if (this.flapCount < FLAP_COUNT) return;
+        this.flapCooldownUntilUptime = now + FLAP_COOLDOWN_MS;
+        this.flapCount = 0;
+        this.flapWindowStartUptime = now;
+        logWarn("recovery flapping (" + FLAP_COUNT + " recoveries within " + FLAP_WINDOW_MS
+                + "ms, reason=" + reason + "); backing off for " + FLAP_COOLDOWN_MS + "ms", null);
+    }
+
     private void checkAndRecoverConnection(String reason, boolean allowDirectAmsRebind) {
         Context ctx = this.context;
         if (ctx == null || !HookSettings.niagaraA11yKeepAlive() || this.rebindInProgress.get()) return;
+        if (inFlapCooldown()) return;
         if (!isOwnerUserUnlocked(ctx) || !isTargetServiceValid(ctx)) return;
 
         if (!isTargetEnabledInSettings(ctx)) {
@@ -470,6 +627,7 @@ final class NiagaraAccessibilityGuard {
         }
 
         if (triggered) {
+            recordRecovery(reason);
             logInfo("direct AMS rebind triggered for Niagara LockScreenService (wasCrashed="
                     + wasCrashed + ", reason=" + reason + ")");
         }
@@ -517,6 +675,7 @@ final class NiagaraAccessibilityGuard {
 
         logInfo("starting toggle rebind for Niagara LockScreenService (reason=" + reason
                 + ", attempt=" + attempt + ", delay=" + toggleDelay + "ms)");
+        recordRecovery(reason);
 
         Handler handler = this.bgHandler;
         boolean posted = handler != null && handler.postDelayed(() -> {

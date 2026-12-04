@@ -90,6 +90,7 @@ echo "[1/6] aapt package..."
 
 echo "[2/6] javac..."
 javac --release 11 \
+  -encoding UTF-8 \
   -classpath "$ANDROID_JAR:$XPOSED_JAR" \
   -d "$BUILD/classes" \
   "$BUILD/gen/io/github/c17launcherfix/R.java" \

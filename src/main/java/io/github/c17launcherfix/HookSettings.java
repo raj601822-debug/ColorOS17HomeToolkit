@@ -22,8 +22,10 @@ final class HookSettings {
         result.putBoolean(ModuleSettings.FIX_LANDSCAPE, true);
         result.putBoolean(ModuleSettings.NIAGARA_A11Y_KEEP_ALIVE, true);
         result.putBoolean(ModuleSettings.LOGS, true);
-        result.putBoolean(ModuleSettings.BUTTONS, false);
-        result.putBoolean(ModuleSettings.GESTURES, false);
+        result.putBoolean(ModuleSettings.BUTTONS, true);
+        result.putBoolean(ModuleSettings.GESTURES, true);
+        result.putBoolean(ModuleSettings.KEEP_DEFAULT_HOME, true);
+        result.putBoolean(ModuleSettings.DEFER_HOME_SURFACE, true);
         return result;
     }
 
@@ -31,7 +33,9 @@ final class HookSettings {
         if (appContext == null) return;
         context = appContext;
         registerObserver(new Handler(Looper.getMainLooper()), false);
-        reload(false);
+        // Configuration is fixed now; a missing provider (module just installed, launcher already
+        // running) must not spam the launcher log with "Failed to find provider info".
+        reload(true);
     }
 
     static void initializeForSystemServer(Context sysContext, Handler bgHandler, Runnable onChange) {
@@ -110,43 +114,45 @@ final class HookSettings {
         }
     }
 
+    /*
+     * Every fix is permanently on. The module is meant to be install-and-forget,
+     * so the settings screen exposes no toggles; a half-applied state (e.g. the
+     * surface show() patch disabled while the gesture animation patch stays on)
+     * only produces black or missing home surfaces.
+     */
     static boolean enableTriggerPanel() {
-        return snapshot.getBoolean(ModuleSettings.TRIGGER_PANEL, true);
+        return true;
     }
 
     static boolean fixLandscape() {
-        return snapshot.getBoolean(ModuleSettings.FIX_LANDSCAPE, true);
+        return true;
     }
 
     static boolean niagaraA11yKeepAlive() {
-        return snapshot.getBoolean(ModuleSettings.NIAGARA_A11Y_KEEP_ALIVE, true);
+        return true;
     }
 
     static boolean skipButtons() {
-        return snapshot.getBoolean(ModuleSettings.BUTTONS, false);
+        return true;
     }
 
     static boolean skipGestures() {
-        return snapshot.getBoolean(ModuleSettings.GESTURES, false);
+        return true;
+    }
+
+    static boolean deferHomeSurface() {
+        return true;
     }
 
     static boolean keepDefaultHome() {
-        return snapshot.getBoolean(ModuleSettings.KEEP_DEFAULT_HOME, false);
-    }
-
-    static boolean promoteSwipeTask() {
-        return snapshot.getBoolean(ModuleSettings.PROMOTE_SWIPE_TASK, false);
+        return true;
     }
 
     static void log(String message) {
-        if (snapshot.getBoolean(ModuleSettings.LOGS, true)) {
-            XposedBridge.log(message);
-        }
+        XposedBridge.log(message);
     }
 
     static void log(Throwable error) {
-        if (snapshot.getBoolean(ModuleSettings.LOGS, true)) {
-            XposedBridge.log(error);
-        }
+        XposedBridge.log(error);
     }
 }

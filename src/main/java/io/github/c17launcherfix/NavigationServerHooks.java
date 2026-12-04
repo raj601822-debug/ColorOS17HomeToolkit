@@ -33,12 +33,6 @@ final class NavigationServerHooks {
                             HookSettings.log(TAG + "default HOME hook skipped");
                             HookSettings.log(error);
                         }
-                        try {
-                            QuickSwitchServer.install(context, loader, param.thisObject);
-                        } catch (Throwable error) {
-                            HookSettings.log(TAG + "quick-switch hook skipped");
-                            HookSettings.log(error);
-                        }
                     } catch (Throwable error) {
                         HookSettings.log(TAG + "initialization skipped");
                         HookSettings.log(error);

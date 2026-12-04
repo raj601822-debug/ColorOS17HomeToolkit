@@ -8,6 +8,8 @@ final class RecentsStyle {
     static final String KEY = "key_recent_style";
     static final String STACKED = "stacked";
     static final String TILED = "tiled";
+    /** Stock OplusLauncher package names; the installed one is force-stopped after the write. */
+    static final String[] LAUNCHER_PACKAGES = {DefaultHomePolicy.STOCK, DefaultHomePolicy.STOCK_ALT};
 
     enum Result { APPLIED, INVALID_STYLE, ROOT_UNAVAILABLE, WRITE_FAILED, RELOAD_FAILED, TIMED_OUT }
 
@@ -22,17 +24,23 @@ final class RecentsStyle {
     }
 
     static Result apply(String style) {
-        return apply(style, RecentsStyle::runAsRoot);
+        return apply(style, LAUNCHER_PACKAGES[0], RecentsStyle::runAsRoot);
     }
 
     static Result apply(String style, RootRunner runner) {
+        return apply(style, LAUNCHER_PACKAGES[0], runner);
+    }
+
+    static Result apply(String style, String launcherPackage, RootRunner runner) {
         if (!STACKED.equals(style) && !TILED.equals(style)) return Result.INVALID_STYLE;
+        // Only whitelisted stock launcher packages may reach the shell command below.
+        String launcher = isLauncherPackage(launcherPackage) ? launcherPackage : LAUNCHER_PACKAGES[0];
         // Resolve one user for the whole operation; never change another device user's settings.
         String command = "user=$(/system/bin/am get-current-user) || exit 71; "
                 + "case \"$user\" in ''|*[!0-9]*) exit 71;; esac; "
                 + "/system/bin/settings --user \"$user\" put secure " + KEY + " " + style + " || exit 71; "
                 + "[ \"$(/system/bin/settings --user \"$user\" get secure " + KEY + ")\" = " + style + " ] || exit 71; "
-                + "/system/bin/am force-stop --user \"$user\" com.android.launcher || exit 72; exit 0";
+                + "/system/bin/am force-stop --user \"$user\" " + launcher + " || exit 72; exit 0";
         try {
             switch (runner.run(command)) {
                 case 0: return Result.APPLIED;
@@ -47,6 +55,14 @@ final class RecentsStyle {
             Thread.currentThread().interrupt();
             return Result.TIMED_OUT;
         }
+    }
+
+    private static boolean isLauncherPackage(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        for (String candidate : LAUNCHER_PACKAGES) {
+            if (candidate.equals(pkg)) return true;
+        }
+        return false;
     }
 
     private static int runAsRoot(String command) throws IOException, InterruptedException {

@@ -54,7 +54,7 @@ final class DefaultHomeHook {
                 if (failed.get() || !HookSettings.keepDefaultHome() || param.hasThrowable()) return;
                 ResolveInfo vendor = (ResolveInfo) param.getResult();
                 if (vendor == null || vendor.activityInfo == null || vendor.activityInfo.applicationInfo == null
-                        || !DefaultHomePolicy.STOCK.equals(vendor.activityInfo.packageName)) return;
+                        || !DefaultHomePolicy.isStock(vendor.activityInfo.packageName)) return;
                 Intent intent = (Intent) param.args[afterResolution ? 1 : 0];
                 boolean implicitHome = intent != null && Intent.ACTION_MAIN.equals(intent.getAction())
                         && intent.hasCategory(Intent.CATEGORY_HOME) && intent.getComponent() == null
@@ -66,7 +66,7 @@ final class DefaultHomeHook {
                     ResolveInfo original = afterResolution ? (ResolveInfo) param.args[3] : null;
                     if (Boolean.TRUE.equals(focusMode.invoke(param.thisObject)) || original == vendor
                             || (original != null && original.activityInfo != null
-                                && DefaultHomePolicy.STOCK.equals(original.activityInfo.packageName))) return;
+                                && DefaultHomePolicy.isStock(original.activityInfo.packageName))) return;
                     UserHandle handle = UserHandle.getUserHandleForUid(vendor.activityInfo.applicationInfo.uid);
                     int userId = user.getInt(param.thisObject);
                     if (userId != 0 || !UserHandle.getUserHandleForUid(0).equals(handle)) return;
@@ -79,7 +79,7 @@ final class DefaultHomeHook {
                     }
                     if (holders == null || holders.size() != 1) return;
                     String holder = (String) holders.get(0);
-                    if (holder == null || DefaultHomePolicy.STOCK.equals(holder)) return;
+                    if (holder == null || DefaultHomePolicy.isStock(holder)) return;
 
                     ResolveInfo selected = null;
                     int matches = 0;

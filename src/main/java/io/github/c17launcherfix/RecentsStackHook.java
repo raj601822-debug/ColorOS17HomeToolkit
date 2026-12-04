@@ -1,6 +1,5 @@
 package io.github.c17launcherfix;
 
-import android.content.ComponentName;
 import android.content.Context;
 import android.os.Build;
 import android.provider.Settings;
@@ -16,12 +15,11 @@ import de.robv.android.xposed.XposedHelpers;
 /** Compatibility for the PJZ110 factory launcher; called only after the launcher version check. */
 final class RecentsStackHook {
     private static final String TAG = "C17LauncherFix: recents stack: ";
-    private static final String DEFAULT_HOME = "launcher_overview_default_home_component";
 
     private RecentsStackHook() {}
 
     static void install(Context context, ClassLoader loader) {
-        if (!"PJZ110".equals(Build.MODEL)) return;
+        if (!NiagaraCompatGate.matchesTargetRuntime()) return;
         try {
             // wq7.c() is the stack capability check, not the global default-home check.
             // The vendor style reader and fallback effect engine use this capability separately.
@@ -36,9 +34,7 @@ final class RecentsStackHook {
                     try {
                         String style = Settings.Secure.getString(context.getContentResolver(), RecentsStyle.KEY);
                         if (!RecentsStyle.STACKED.equals(style)) return;
-                        String home = Settings.Secure.getString(context.getContentResolver(), DEFAULT_HOME);
-                        ComponentName component = home == null ? null : ComponentName.unflattenFromString(home);
-                        String homePackage = component == null ? null : component.getPackageName();
+                        String homePackage = NiagaraCompatGate.readDefaultHomePackage(context);
                         if (RecentsStyle.shouldEnableStackSupport(style, Build.MODEL, homePackage)) {
                             param.setResult(true);
                             if (logged.compareAndSet(false, true)) HookSettings.log(TAG + "enabled for Niagara");

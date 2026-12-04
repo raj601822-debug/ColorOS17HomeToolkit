@@ -18,10 +18,12 @@ import de.robv.android.xposed.XposedHelpers;
  *    allow third-party Home behind floating windows to receive FixedRotationTransform like stock Launcher.
  * 4) AccessibilityManagerService.onBootPhase & AccessibilityUserState.serviceDisconnectedLocked:
  *    drive NiagaraAccessibilityGuard to keep Niagara's LockScreenService enabled and bound.
+ * 5) OplusAppStartConfirmManager.checkStartActivityForConfirm: skip ColorOS "app A wants to open app B"
+ *    confirmation when the caller is the Home task (third-party launcher), keeping the native
+ *    interception for jumps initiated from ordinary apps.
  */
 final class SystemServerHook {
     private static final String TAG = "C17LauncherFix[sys]: ";
-    private static final String STOCK_LAUNCHER_PKG = "com.android.launcher";
     private static final AtomicBoolean installed = new AtomicBoolean();
 
     private SystemServerHook() {}
@@ -35,6 +37,7 @@ final class SystemServerHook {
         installSeamlessLauncherHook(loader);
         installFixedRotationBehindFlexibleHooks(loader);
         installAccessibilityGuardHooks(loader);
+        AppStartConfirmHook.install(loader);
         NavigationServerHooks.install(loader);
     }
 
@@ -196,7 +199,7 @@ final class SystemServerHook {
                         Object ar = param.args[0];
                         if (ar == null) return;
                         Object pkgName = XposedHelpers.getObjectField(ar, "packageName");
-                        if (STOCK_LAUNCHER_PKG.equals(pkgName)) return;
+                        if (DefaultHomePolicy.isStock((String) pkgName)) return;
                         if (!Boolean.TRUE.equals(XposedHelpers.callMethod(ar, "isActivityTypeHome"))) return;
                         Object dc = XposedHelpers.getObjectField(ar, "mDisplayContent");
                         if (dc == null) return;
