@@ -29,6 +29,16 @@
 - **配置变更手势保留**：在 `RecentsActivity` 因配置变更重建时保留当前 `FallbackSwipeHandler`。
 - **三键 Home 修复 & 跳过手势/按键收尾动画**：默认全部启用，不提供开关（跳过手势动画严格避开小窗/分屏/胶囊触发状态）。
 
+### 4.1 应用内回桌面黑屏修复（v1.6.3，需系统框架）
+
+真机（PJZ110）逐帧取证定位到两层原因，二者叠加才产生「回到桌面瞬间纯黑 + 旧快照残影」：
+
+- **`OplusStartingSurface` 幽灵起始窗口**（`SystemServerHook#installOplusStartingSurfaceHook`）：`FallbackSwipeHandler` 用 `startActivity(HOME intent)` 回桌面，WM 把这次返回当成「新启动桌面 Activity」，ColorOS 便挂上一层不透明的 `[BBQ] OplusStartingSurface`（内容取自缓存的应用快照，存活约 1.9 s）。Niagara 是透明绘制，这层快照直接盖在壁纸上 → 黑底 + 残影。守卫在 `attachStartingSurfaceIfNeed` / `attachExStartingSurfaceInner` / `forceAddStartingSurface` 三处识别「进程已在运行的非系统桌面」并拒绝，同时对已创建的 surface 图层压 `alpha=0`（只改 alpha，不动内部状态）。
+- **壁纸层被隐藏**（`SystemServerHook#installWallpaperVisibilityHook`）：同一路径下 WM 认为桌面是新 App，在等首帧期间把壁纸 `clientVisible` 置 false；Niagara 的背景就是壁纸，于是等首帧的那段（实测 0.3–8.8 s）是纯黑。守卫在 `WallpaperController.hideWallpapers` 与真正的隐层入口 `WindowToken.setClientVisible(false)` 上判断「当前壁纸目标是运行中的非系统第三方 Home」时保持可见。
+
+系统桌面绘制自己的不透明背景，所以原厂路径不会出现这两层问题；两处守卫都只在第三方 Home 场景生效，普通应用启动动画不受影响。
+
+
 ---
 
 ### 5. Niagara 原生多任务与最近任务深度适配（v1.5.1，仅针对 `bitpit.launcher`）
@@ -56,6 +66,7 @@
 ## 适用环境与版本说明
 
 - **实测环境**：OnePlus / OPPO ColorOS 17（PJZ110），系统桌面 `com.android.launcher` **`17.5.5`（`versionCode = 170050005`）**，第三方桌面 Niagara Launcher。
+- **v1.6.3 变更**：修复应用内返回桌面黑屏（`OplusStartingSurface` 幽灵起始窗口 + 壁纸层被隐藏，见 4.1），仅对运行中的第三方 Home 生效。
 - **v1.6.2 变更**：应用间跳转确认旁路的调用方判定改为运行时解析默认 HOME（`getHomeActivities` → `resolveActivity(CATEGORY_HOME)` 兜底），写死包名仅在解析失败时降级；新增一次性诊断日志（实参类型、`args[3..5]`、HOME 包名与 `arg0.isHome`），便于换机型时一轮定位。
 - **v1.6.0 变更**：新增「桌面拉起应用不再弹『想要打开』确认」（system_server 侧 hook `OplusAppStartConfirmManager#checkStartActivityForConfirm`），只旁路桌面发起的跳转，非桌面跳转维持原生拦截。
 - **v1.5.5 变更**：按跨家族审阅结论加固——Shizuku 通道给 `waitFor` 加 30s 超时并在超时后销毁远端进程；`LauncherSymbols` 增加父类 token 与字段静态性校验，符号错位时只禁用该 hook；force-stop 恢复改为 1.5s/5s/17s 三次复检，并在仍未绑定时拉起一次 Niagara 以解除系统的 stopped 状态；健康检查请求不再因「已有排程」被丢弃；模块刚装好时不再向桌面日志刷 provider 缺失。

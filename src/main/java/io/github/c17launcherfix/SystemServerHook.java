@@ -37,6 +37,8 @@ final class SystemServerHook {
         installSeamlessLauncherHook(loader);
         installFixedRotationBehindFlexibleHooks(loader);
         installAccessibilityGuardHooks(loader);
+        installOplusStartingSurfaceHook(loader);
+        installWallpaperVisibilityHook(loader);
         AppStartConfirmHook.install(loader);
         NavigationServerHooks.install(loader);
     }
@@ -288,6 +290,286 @@ final class SystemServerHook {
             HookSettings.log(TAG + "failed to install Niagara accessibility guard hooks");
             HookSettings.log(error);
         }
+    }
+
+    /**
+     * Hook F: suppress ColorOS {@code OplusStartingSurface} for a warm third-party Home.
+     *
+     * The fallback swipe handler ("io3") returns to Home with {@code startActivity(HOME intent)}
+     * instead of handing the recents-animation leash over to the Home task. WindowManager therefore
+     * treats every swipe-to-Home as a fresh launch of the Home activity and ColorOS attaches an
+     * opaque starting surface for it ({@code [BBQ] OplusStartingSurface#...}). That surface is filled
+     * from a cached app snapshot and, on a translucent third-party Home (Niagara draws over the
+     * wallpaper), it stays on screen until its ~2 s timeout: the user sees a black desktop with a
+     * ghost of an old snapshot. The stock Launcher path never does this, and a Home whose process is
+     * already alive does not need a starting window at all, so we refuse to attach one.
+     */
+    private static void installOplusStartingSurfaceHook(ClassLoader loader) {
+        try {
+            Class<?> controllerClass = XposedHelpers.findClass(
+                    "com.android.server.wm.OplusStartingSurfaceController", loader);
+            Class<?> arClass = XposedHelpers.findClass("com.android.server.wm.ActivityRecord", loader);
+
+            AtomicBoolean logged = new AtomicBoolean();
+            AtomicBoolean failed = new AtomicBoolean();
+
+            XC_MethodHook attachGuard = new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (failed.get() || param.hasThrowable()) return;
+                    try {
+                        if (!Boolean.TRUE.equals(param.getResult())) return;
+                        if (findWarmThirdPartyHome(param.args, arClass) == null) return;
+                        param.setResult(false);
+                        if (logged.compareAndSet(false, true)) {
+                            HookSettings.log(TAG + "suppressed OplusStartingSurface for third-party Home ("
+                                    + param.method.getName() + ")");
+                        }
+                    } catch (Throwable error) {
+                        reportFailure(failed, "OplusStartingSurface attach", error);
+                    }
+                }
+            };
+
+            XC_MethodHook forceGuard = new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (failed.get() || param.hasThrowable()) return;
+                    try {
+                        if (param.args.length == 0 || !(param.args[0] instanceof android.content.Intent)) return;
+                        android.content.Intent intent = (android.content.Intent) param.args[0];
+                        if (intent == null || !intent.hasCategory(android.content.Intent.CATEGORY_HOME)) return;
+                        if (!Boolean.TRUE.equals(param.getResult())) return;
+                        if (findWarmThirdPartyHome(param.args, arClass) == null
+                                && !isThirdPartyHomeIntent(intent)) {
+                            return;
+                        }
+                        param.setResult(false);
+                        if (logged.compareAndSet(false, true)) {
+                            HookSettings.log(TAG + "refused forced starting surface for third-party Home intent");
+                        }
+                    } catch (Throwable error) {
+                        reportFailure(failed, "OplusStartingSurface force", error);
+                    }
+                }
+            };
+
+            // Level 2: neutralize the surface object itself. Verified on PJZ110: ColorOS still creates
+            // [BBQ] OplusStartingSurface#... even after the controller refused to attach it, so keep the
+            // created layer fully transparent for a warm third-party Home. Only alpha is touched, never
+            // the surface's internal state, so a partially initialised surface cannot destabilise WM.
+            Class<?> surfaceClass = XposedHelpers.findClass(
+                    "com.android.server.wm.OplusStartingSurface", loader);
+            android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+            XC_MethodHook hideLayer = new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (failed.get() || param.getResult() == null) return;
+                    try {
+                        if (homeRecordOfSurface(param.thisObject, arClass) == null) return;
+                        Object surfaceControl = param.getResult();
+                        hideSurfaceControl(surfaceControl);
+                        for (long delay : new long[] {60L, 150L, 320L, 640L}) {
+                            mainHandler.postDelayed(() -> hideSurfaceControl(surfaceControl), delay);
+                        }
+                        if (logged.compareAndSet(false, true)) {
+                            HookSettings.log(TAG + "kept OplusStartingSurface transparent for third-party Home");
+                        }
+                    } catch (Throwable error) {
+                        reportFailure(failed, "OplusStartingSurface hide", error);
+                    }
+                }
+            };
+            int neutralized = XposedBridge.hookAllMethods(
+                    surfaceClass, "createSurfaceControl", hideLayer).size();
+
+            int installed = 0;
+            for (String name : new String[] {"attachStartingSurfaceIfNeed", "attachExStartingSurfaceInner"}) {
+                installed += XposedBridge.hookAllMethods(controllerClass, name, attachGuard).size();
+            }
+            installed += XposedBridge.hookAllMethods(
+                    controllerClass, "forceAddStartingSurface", forceGuard).size();
+
+            HookSettings.log(TAG + "installed OplusStartingSurface home guard (" + installed
+                    + " entry points, " + neutralized + " surface)");
+        } catch (Throwable error) {
+            HookSettings.log(TAG + "failed to install OplusStartingSurface home guard");
+            HookSettings.log(error);
+        }
+    }
+
+    /** Sets a starting-surface layer to alpha 0 through a fresh SurfaceControl transaction. */
+    private static void hideSurfaceControl(Object surfaceControl) {
+        try {
+            Class<?> controlClass = Class.forName("android.view.SurfaceControl");
+            Class<?> txnClass = Class.forName("android.view.SurfaceControl$Transaction");
+            java.lang.reflect.Constructor<?> ctor = txnClass.getDeclaredConstructor();
+            ctor.setAccessible(true);
+            Object transaction = ctor.newInstance();
+            java.lang.reflect.Method setAlpha = txnClass.getDeclaredMethod("setAlpha", controlClass, float.class);
+            setAlpha.setAccessible(true);
+            setAlpha.invoke(transaction, surfaceControl, 0f);
+            java.lang.reflect.Method apply = txnClass.getDeclaredMethod("apply");
+            apply.setAccessible(true);
+            apply.invoke(transaction);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** The Home ActivityRecord behind an {@code OplusStartingSurface}, when it is a warm third party Home. */
+    private static Object homeRecordOfSurface(Object surface, Class<?> arClass) {
+        for (String field : new String[] {"mActivityRecord", "mActivityRecordTemp"}) {
+            try {
+                Object ar = XposedHelpers.getObjectField(surface, field);
+                if (ar != null && isWarmThirdPartyHome(ar, arClass)) return ar;
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    /** True when the Intent belongs to a third-party (non stock) Home package. */
+    private static boolean isThirdPartyHomeIntent(android.content.Intent intent) {
+        if (intent.getComponent() == null) return false;
+        String pkg = intent.getComponent().getPackageName();
+        return pkg != null && !DefaultHomePolicy.isStock(pkg);
+    }
+
+    /**
+     * Returns the ActivityRecord in {@code args} when it is a third-party Home whose process is
+     * already running, i.e. a Home that is being re-shown and needs no starting window.
+     */
+    private static Object findWarmThirdPartyHome(Object[] args, Class<?> arClass) {
+        if (args == null) return null;
+        for (Object arg : args) {
+            if (arg == null || !arClass.isInstance(arg)) continue;
+            if (isWarmThirdPartyHome(arg, arClass)) return arg;
+        }
+        return null;
+    }
+
+    /** True when {@code arg} is a third-party Home activity whose process is already running. */
+    private static boolean isWarmThirdPartyHome(Object ar, Class<?> arClass) {
+        if (ar == null || (arClass != null && !arClass.isInstance(ar))) return false;
+        try {
+            if (!Boolean.TRUE.equals(XposedHelpers.callMethod(ar, "isActivityTypeHome"))) return false;
+            Object pkg = XposedHelpers.getObjectField(ar, "packageName");
+            if (!(pkg instanceof String) || DefaultHomePolicy.isStock((String) pkg)) return false;
+            return Boolean.TRUE.equals(XposedHelpers.callMethod(ar, "hasProcess"));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Hook G: keep the wallpaper visible while a third-party Home is the wallpaper target.
+     *
+     * A translucent third-party Home (Niagara paints over the wallpaper) draws its background from
+     * the wallpaper layer. The fallback swipe handler returns Home with {@code startActivity(HOME
+     * intent)}, so WindowManager treats it as a brand new app launch: it hides the wallpaper
+     * ({@code WallpaperWindowToken.clientVisible=false}) while waiting for the Home window's first
+     * frame and only restores it when the window reports drawn. Niagara is already drawn and never
+     * re-reports, so the desktop shows a pure black background for 0.3-4.7 s (measured on PJZ110).
+     * Stock Launcher draws its own opaque background, which is why it never shows this.
+     */
+    private static void installWallpaperVisibilityHook(ClassLoader loader) {
+        try {
+            Class<?> controllerClass = XposedHelpers.findClass(
+                    "com.android.server.wm.WallpaperController", loader);
+            Class<?> windowStateClass = XposedHelpers.findClass("com.android.server.wm.WindowState", loader);
+            Class<?> arClass = XposedHelpers.findClass("com.android.server.wm.ActivityRecord", loader);
+
+            AtomicBoolean logged = new AtomicBoolean();
+            AtomicBoolean failed = new AtomicBoolean();
+
+            XC_MethodHook keepVisible = new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (failed.get()) return;
+                    try {
+                        Object target = findWallpaperHomeTarget(param.thisObject, windowStateClass, arClass);
+                        if (target == null) return;
+                        param.setResult(null);
+                        if (logged.compareAndSet(false, true)) {
+                            HookSettings.log(TAG + "kept wallpaper visible for third-party Home target");
+                        }
+                    } catch (Throwable error) {
+                        reportFailure(failed, "WallpaperController.hideWallpapers", error);
+                    }
+                }
+            };
+            int installed = XposedBridge.hookAllMethods(
+                    controllerClass, "hideWallpapers", keepVisible).size();
+
+            // The real hide path on ColorOS 17 is WindowToken.setClientVisible(false) driven by
+            // WallpaperWindowToken.commitVisibility; hideWallpapers() alone is not enough (verified:
+            // wallpaper still went clientVisible=false while a warm third-party Home was the target).
+            Class<?> tokenClass = XposedHelpers.findClass("com.android.server.wm.WindowToken", loader);
+            Class<?> wallpaperTokenClass = XposedHelpers.findClass(
+                    "com.android.server.wm.WallpaperWindowToken", loader);
+            XC_MethodHook blockHide = new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (failed.get()) return;
+                    try {
+                        if (param.args.length != 1 || Boolean.TRUE.equals(param.args[0])) return;
+                        if (!wallpaperTokenClass.isInstance(param.thisObject)) return;
+                        if (!hasWarmThirdPartyHomeTarget(param.thisObject, arClass)) return;
+                        param.args[0] = Boolean.TRUE;
+                        if (logged.compareAndSet(false, true)) {
+                            HookSettings.log(TAG + "kept wallpaper visible for third-party Home target");
+                        }
+                    } catch (Throwable error) {
+                        reportFailure(failed, "WindowToken.setClientVisible", error);
+                    }
+                }
+            };
+            installed += XposedBridge.hookAllMethods(tokenClass, "setClientVisible", blockHide).size();
+
+            HookSettings.log(TAG + "installed wallpaper visibility guard (" + installed + " entry points)");
+        } catch (Throwable error) {
+            HookSettings.log(TAG + "failed to install wallpaper visibility guard");
+            HookSettings.log(error);
+        }
+    }
+
+    /**
+     * True when the wallpaper target on this token's display is a warm third-party Home. Walks
+     * WindowToken -> DisplayContent -> mWallpaperController -> getWallpaperTarget().
+     */
+    private static boolean hasWarmThirdPartyHomeTarget(Object token, Class<?> arClass) {
+        try {
+            Object dc = XposedHelpers.callMethod(token, "getDisplayContent");
+            if (dc == null) return false;
+            Object controller = XposedHelpers.getObjectField(dc, "mWallpaperController");
+            if (controller == null) return false;
+            return findWallpaperHomeTarget(controller, null, arClass) != null;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Returns the current wallpaper target when it belongs to a warm third-party Home, else null.
+     * {@code getWallpaperTarget()} already resolves through the controller's find results.
+     */
+    private static Object findWallpaperHomeTarget(
+            Object controller, Class<?> windowStateClass, Class<?> arClass) {
+        Object target;
+        try {
+            target = XposedHelpers.callMethod(controller, "getWallpaperTarget");
+        } catch (Throwable ignored) {
+            return null;
+        }
+        if (target == null) return null;
+        if (windowStateClass != null && !windowStateClass.isInstance(target)) return null;
+        Object ar;
+        try {
+            ar = XposedHelpers.callMethod(target, "getActivityRecord");
+        } catch (Throwable ignored) {
+            return null;
+        }
+        return isWarmThirdPartyHome(ar, arClass) ? target : null;
     }
 
     private static void reportFailure(AtomicBoolean failed, String feature, Throwable error) {
