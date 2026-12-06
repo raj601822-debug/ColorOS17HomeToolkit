@@ -27,7 +27,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
 public final class SettingsActivity extends Activity {
-    private static final String SOURCE_URL = "https://github.com/raj601822-debug/ColorOS17LauncherFix";
+    private static final String SOURCE_URL = "https://github.com/raj601822-debug/ColorOS17HomeToolkit";
     private static final long VERIFIED_LAUNCHER_VERSION = 170050005L;
     private static final Executor RECENTS_EXECUTOR = Executors.newSingleThreadExecutor();
 
