@@ -68,6 +68,7 @@
 ## 适用环境与版本说明
 
 - **实测环境**：OnePlus / OPPO ColorOS 17（PJZ110），系统桌面 `com.android.launcher` **`17.5.5`（`versionCode = 170050005`）**，第三方桌面 Niagara Launcher。
+- **v1.7.0 变更（破坏性，需重装）**：模块更名为 **ColorOS 17 Home Toolkit**，包名由 `io.github.c17launcherfix` 改为 `io.github.c17hometoolkit`，入口类 `ColorOS17HomeToolkitHook`，日志标签 `C17HomeToolkit`，Provider authority `io.github.c17hometoolkit.settings`。包名变化意味着这是一个新应用：需卸载旧模块，在 LSPosed 中重新启用并勾选「系统桌面 + 系统框架」，重启手机。旧版的最近任务样式设置不继承。功能逻辑与 v1.6.3 完全一致。
 - **v1.6.3 变更**：修复应用内返回桌面黑屏（`OplusStartingSurface` 幽灵起始窗口 + 壁纸层被隐藏，见 4.1）。最小优化构建增加图层事务释放和桌面版本诊断，保持守卫判定不变。
 - **v1.6.2 变更**：应用间跳转确认旁路的调用方判定改为运行时解析默认 HOME（`getHomeActivities` → `resolveActivity(CATEGORY_HOME)` 兜底），写死包名仅在解析失败时降级；新增一次性诊断日志（实参类型、`args[3..5]`、HOME 包名与 `arg0.isHome`），便于换机型时一轮定位。
 - **v1.6.0 变更**：新增「桌面拉起应用不再弹『想要打开』确认」（system_server 侧 hook `OplusAppStartConfirmManager#checkStartActivityForConfirm`），只旁路桌面发起的跳转，非桌面跳转维持原生拦截。
