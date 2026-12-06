@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="c17_background">#101318</color>
+    <color name="c17_surface">#1A1F26</color>
+    <color name="c17_surface_variant">#242B35</color>
+    <color name="c17_notice">#1E2A3C</color>
+    <color name="c17_text_primary">#E3E6EB</color>
+    <color name="c17_text_secondary">#B0B8C4</color>
+    <color name="c17_text_disabled">#7D8794</color>
+    <color name="c17_border">#3C4552</color>
+    <color name="c17_primary">#A8C7FA</color>
+    <color name="c17_on_selected">#062E6F</color>
+    <color name="c17_selected_container">#A8C7FA</color>
+    <color name="c17_disabled">#252B33</color>
+    <color name="c17_success">#8DD59F</color>
+    <color name="c17_warning">#F5C77E</color>
+    <color name="c17_error">#F2B8B5</color>
+    <color name="c17_status_success">#8DD59F</color>
+    <color name="c17_status_error">#F2B8B5</color>
+    <color name="c17_success_container">#173D27</color>
+    <color name="c17_info_container">#182E4D</color>
+    <color name="c17_error_container">#4A2322</color>
+</resources>

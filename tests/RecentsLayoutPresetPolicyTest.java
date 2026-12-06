@@ -1,8 +1,8 @@
-package io.github.c17launcherfix;
+package io.github.c17hometoolkit;
 
 public final class RecentsLayoutPresetPolicyTest {
     public static void main(String[] args) throws Exception {
-        var policy = Class.forName("io.github.c17launcherfix.RecentsLayoutPresetPolicy")
+        var policy = Class.forName("io.github.c17hometoolkit.RecentsLayoutPresetPolicy")
                 .getDeclaredMethod("shouldRestoreStackPreset",
                         boolean.class, String.class, String.class, String.class,
                         boolean.class, boolean.class, boolean.class, boolean.class);

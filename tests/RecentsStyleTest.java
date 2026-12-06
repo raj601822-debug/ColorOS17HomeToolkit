@@ -1,4 +1,4 @@
-package io.github.c17launcherfix;
+package io.github.c17hometoolkit;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -11,7 +11,7 @@ public final class RecentsStyleTest {
 
     public static void main(String[] args) {
         try {
-            Class.forName("io.github.c17launcherfix.RecentsStyle");
+            Class.forName("io.github.c17hometoolkit.RecentsStyle");
         } catch (ClassNotFoundException e) {
             throw new AssertionError("Recent style support is missing", e);
         }

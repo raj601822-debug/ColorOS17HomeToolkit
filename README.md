@@ -1,4 +1,4 @@
-# ColorOS 17 Launcher Fix
+# ColorOS 17 Home Toolkit
 
 面向 **ColorOS 17（`OplusLauncher 17.5.5`）** 的 Xposed / LSPosed 模块，修复使用第三方桌面（如 **Niagara Launcher**）时缺失原生上滑小窗/分屏手势、横屏手势闪烁与横屏上滑小窗动画割裂、返回桌面可见性异常等问题，并默认启用 **Niagara 锁屏无障碍保活**。所有修复项随模块加载自动生效，设置页不再提供开关。
 
@@ -83,7 +83,7 @@
 ## 安装与使用
 
 1. 下载并安装 APK（见 [Releases](../../releases) 或通过 GitHub Actions / 本地构建）。
-2. 打开 **LSPosed 管理器 → 模块 → ColorOS 17 Launcher Fix**：
+2. 打开 **LSPosed 管理器 → 模块 → ColorOS 17 Home Toolkit**：
    - 勾选 **系统桌面 (`com.android.launcher`)**（必选）
    - 勾选 **系统框架 (`android`)**（推荐：启用横屏小窗原生 `32768` 衔接、第三方桌面无缝旋转与 Niagara 无障碍保活）
 3. 仅更新桌面侧时重启 `com.android.launcher` 即可生效；首次勾选/更新 **系统框架 (`android`)** 后需**重启手机一次**。
@@ -96,7 +96,7 @@
    - Niagara 无障碍保活（需系统框架）
    - 跳过全面屏手势返回桌面动画
    - 跳过三键导航 Home 动画
-   - 模块日志（LSPosed 日志标签 `C17LauncherFix`）
+   - 模块日志（LSPosed 日志标签 `C17HomeToolkit`）
 5. **最近任务样式**：在 LSPosed 勾选「系统桌面」，并为本应用授予 **Root**（或安装并授权 **Shizuku**，二者其一），然后在设置页点击「堆叠」或「平铺」。应用通过 root / Shizuku 写入并回读当前用户的 `key_recent_style`，成功后重载系统桌面，无需重启手机。设置页底部「复制诊断信息」会输出模块版本、机型、默认桌面与当前样式，报障时一并附上即可。
    - **Niagara 兼容范围**：PJZ110、OplusLauncher 17.5.5（`170050005`），且 Niagara 为默认桌面。原厂 Launcher 在这条路径会忽略堆叠设置；兼容 Hook 仅在该场景选择「堆叠」时启用原生堆叠，选择「平铺」则保留原厂判断。无需安装旧 `recent_style_switcher` 模块，也不修改默认桌面或新增 LSPosed 作用域。
 
@@ -108,8 +108,8 @@
 src/main/
 ├── AndroidManifest.xml
 ├── assets/xposed_init
-├── java/io/github/c17launcherfix/
-│   ├── ColorOS17LauncherHook.java      # 入口、版本校验与桌面侧核心手势/动画 Hook
+├── java/io/github/c17hometoolkit/
+│   ├── ColorOS17HomeToolkitHook.java      # 入口、版本校验与桌面侧核心手势/动画 Hook
 │   ├── NiagaraCompatGate.java          # PJZ110 (API 37) + Niagara 统一门控与默认桌面读取
 │   ├── PanoramaHomeHook.java           # 保持 Niagara 原生 Panorama 双小窗配额
 │   ├── RecentsStackHook.java           # Niagara 堆叠最近任务能力放行
@@ -145,7 +145,7 @@ chmod +x build.sh
 
 # 方式 2：自定义签名与输出路径
 KEYSTORE=/path/to/your.jks KEY_ALIAS=your_alias KEYSTORE_PASS=... KEY_PASS=... \
-  OUT_APK=dist/ColorOS17LauncherFix.apk ./build.sh
+  OUT_APK=dist/ColorOS17HomeToolkit.apk ./build.sh
 ```
 
 > 构建脚本不会将任何密钥写入仓库；未指定 `KEYSTORE` 且仓库内不存在 `module-key.jks` 时，会自动在临时目录生成一次性调试密钥签名。

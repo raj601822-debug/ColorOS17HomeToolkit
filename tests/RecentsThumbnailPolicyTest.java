@@ -1,4 +1,4 @@
-package io.github.c17launcherfix;
+package io.github.c17hometoolkit;
 
 public final class RecentsThumbnailPolicyTest {
     public static void main(String[] args) {

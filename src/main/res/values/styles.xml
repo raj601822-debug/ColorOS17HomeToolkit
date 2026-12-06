@@ -1,6 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/c17_background</item>
+        <item name="android:colorAccent">@color/c17_primary</item>
+        <item name="android:colorButtonNormal">@color/c17_surface_variant</item>
+        <item name="android:statusBarColor">@color/c17_background</item>
+        <item name="android:navigationBarColor">@color/c17_background</item>
+        <item name="android:windowLightStatusBar">@bool/c17_light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/c17_light_bars</item>
     </style>
 </resources>

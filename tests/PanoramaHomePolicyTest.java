@@ -1,4 +1,4 @@
-package io.github.c17launcherfix;
+package io.github.c17hometoolkit;
 
 import java.lang.reflect.Method;
 
@@ -9,7 +9,7 @@ public final class PanoramaHomePolicyTest {
     public static void main(String[] args) throws Exception {
         Class<?> policy;
         try {
-            policy = Class.forName("io.github.c17launcherfix.PanoramaHomePolicy");
+            policy = Class.forName("io.github.c17hometoolkit.PanoramaHomePolicy");
         } catch (ClassNotFoundException absent) {
             throw new AssertionError("Niagara's tested HOME update still writes the Panorama downgrade flag", absent);
         }

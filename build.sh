@@ -75,7 +75,7 @@ fi
 VERSION_NAME="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$PROJ/src/main/AndroidManifest.xml" | head -n 1)"
 VERSION_NAME="${VERSION_NAME:-dev}"
 
-BUILD="${BUILD_DIR:-/tmp/c17launcherfix_build}"
+BUILD="${BUILD_DIR:-/tmp/c17hometoolkit_build}"
 rm -rf "$BUILD"
 mkdir -p "$BUILD/gen" "$BUILD/classes" "$BUILD/dex"
 
@@ -93,8 +93,8 @@ javac --release 11 \
   -encoding UTF-8 \
   -classpath "$ANDROID_JAR:$XPOSED_JAR" \
   -d "$BUILD/classes" \
-  "$BUILD/gen/io/github/c17launcherfix/R.java" \
-  "$PROJ/src/main/java/io/github/c17launcherfix/"*.java
+  "$BUILD/gen/io/github/c17hometoolkit/R.java" \
+  "$PROJ/src/main/java/io/github/c17hometoolkit/"*.java
 
 echo "[3/6] D8..."
 find "$BUILD/classes" -name '*.class' > "$BUILD/class_list.txt"
@@ -140,10 +140,10 @@ if [ ! -f "$KEYSTORE" ]; then
     -alias "$KEY_ALIAS" \
     -keyalg RSA -keysize 2048 -validity 10000 \
     -storepass "$KEYSTORE_PASS" -keypass "$KEY_PASS" \
-    -dname "CN=C17LauncherFix,OU=Local,O=Local,L=Local,ST=Local,C=CN"
+    -dname "CN=C17HomeToolkit,OU=Local,O=Local,L=Local,ST=Local,C=CN"
 fi
 
-OUT_APK="${OUT_APK:-$PROJ/dist/ColorOS17LauncherFix-v${VERSION_NAME}.apk}"
+OUT_APK="${OUT_APK:-$PROJ/dist/ColorOS17HomeToolkit-v${VERSION_NAME}.apk}"
 mkdir -p "$(dirname "$OUT_APK")"
 
 echo "[6/6] apksigner..."

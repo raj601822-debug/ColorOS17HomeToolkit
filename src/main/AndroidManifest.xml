@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="io.github.c17launcherfix"
+    package="io.github.c17hometoolkit"
     android:versionCode="16"
     android:versionName="1.6.3-c17.5.5">
 
@@ -34,7 +34,7 @@
 
         <provider
             android:name=".SettingsProvider"
-            android:authorities="io.github.c17launcherfix.settings"
+            android:authorities="io.github.c17hometoolkit.settings"
             android:exported="true"
             android:directBootAware="true" />
 

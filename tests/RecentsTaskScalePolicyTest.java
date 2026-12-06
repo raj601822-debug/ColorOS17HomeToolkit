@@ -1,4 +1,4 @@
-package io.github.c17launcherfix;
+package io.github.c17hometoolkit;
 
 public class RecentsTaskScalePolicyTest {
     private static void assertTrue(boolean cond, String msg) {

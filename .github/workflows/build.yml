@@ -35,11 +35,11 @@ jobs:
         run: |
           mkdir -p /tmp/c17_tests
           javac --release 11 -encoding UTF-8 -d /tmp/c17_tests \
-            src/main/java/io/github/c17launcherfix/*Policy.java \
-            src/main/java/io/github/c17launcherfix/RecentsStyle.java \
+            src/main/java/io/github/c17hometoolkit/*Policy.java \
+            src/main/java/io/github/c17hometoolkit/RecentsStyle.java \
             tests/*.java
           for f in tests/*.java; do
-            cls="io.github.c17launcherfix.$(basename "$f" .java)"
+            cls="io.github.c17hometoolkit.$(basename "$f" .java)"
             echo "[test] $cls"
             java -cp /tmp/c17_tests "$cls"
           done
@@ -52,5 +52,5 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ColorOS17LauncherFix-debug-apk
+          name: ColorOS17HomeToolkit-debug-apk
           path: dist/*.apk
