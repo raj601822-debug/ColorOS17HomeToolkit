@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">ColorOS 17 Launcher Fix</string>
     <string name="module_description">适配 ColorOS 17 (OplusLauncher 17.5.5) 第三方桌面（如 Niagara）的小窗/分屏手势、横屏小窗无缝过渡及 Niagara 无障碍保活</string>
-    <string name="settings_subtitle">已适配 OplusLauncher 17.5.5（PJZ110 / ColorOS 17）。全部修复项默认启用、无需配置；系统框架侧增强（横屏小窗、无障碍保活、默认桌面固化和横滑排序）需在 LSPosed 勾选「系统框架 (android)」并重启生效。</string>
+    <string name="settings_subtitle">已适配 OplusLauncher 17.5.5（PJZ110 / ColorOS 17）。全部修复项默认启用、无需配置；系统框架侧增强（横屏小窗、无障碍保活、默认桌面固化和桌面拉起应用免确认）需在 LSPosed 勾选「系统框架 (android)」并重启生效。</string>
     <string name="recents_title">最近任务样式</string>
     <string name="recents_current">当前设置：%1$s</string>
     <string name="recents_read_unavailable">当前样式读取失败</string>

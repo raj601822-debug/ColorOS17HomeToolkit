@@ -33,10 +33,12 @@
 
 真机（PJZ110）逐帧取证定位到两层原因，二者叠加才产生「回到桌面瞬间纯黑 + 旧快照残影」：
 
-- **`OplusStartingSurface` 幽灵起始窗口**（`SystemServerHook#installOplusStartingSurfaceHook`）：`FallbackSwipeHandler` 用 `startActivity(HOME intent)` 回桌面，WM 把这次返回当成「新启动桌面 Activity」，ColorOS 便挂上一层不透明的 `[BBQ] OplusStartingSurface`（内容取自缓存的应用快照，存活约 1.9 s）。Niagara 是透明绘制，这层快照直接盖在壁纸上 → 黑底 + 残影。守卫在 `attachStartingSurfaceIfNeed` / `attachExStartingSurfaceInner` / `forceAddStartingSurface` 三处识别「进程已在运行的非系统桌面」并拒绝，同时对已创建的 surface 图层压 `alpha=0`（只改 alpha，不动内部状态）。
+- **`OplusStartingSurface` 幽灵起始窗口**（`SystemServerHook#installOplusStartingSurfaceHook`）：`FallbackSwipeHandler` 用 `startActivity(HOME intent)` 回桌面，WM 把这次返回当成「新启动桌面 Activity」，ColorOS 便挂上一层不透明的 `[BBQ] OplusStartingSurface`（内容取自缓存的应用快照，存活约 1.9 s）。Niagara 是透明绘制，这层快照直接盖在壁纸上 → 黑底 + 残影。控制器入口尝试抑制第三方 Home 的起始窗口；仍创建图层时，对已运行的第三方 Home 将图层 `alpha` 设为 `0`。事务用后关闭，跳过失效图层，沿用原重试时序。
 - **壁纸层被隐藏**（`SystemServerHook#installWallpaperVisibilityHook`）：同一路径下 WM 认为桌面是新 App，在等首帧期间把壁纸 `clientVisible` 置 false；Niagara 的背景就是壁纸，于是等首帧的那段（实测 0.3–8.8 s）是纯黑。守卫在 `WallpaperController.hideWallpapers` 与真正的隐层入口 `WindowToken.setClientVisible(false)` 上判断「当前壁纸目标是运行中的非系统第三方 Home」时保持可见。
 
-系统桌面绘制自己的不透明背景，所以原厂路径不会出现这两层问题；两处守卫都只在第三方 Home 场景生效，普通应用启动动画不受影响。
+针对 PJZ110 上 Niagara 返回桌面偶发闪现旧画面或深蓝底的问题，在 `applyAndPostDelay` 前将已运行 Niagara Home 的快照、位图或纯色占位图层设为透明。ColorOS 把起始图层移到桌面后方时也可能写回 `alpha=1`；模块只对同一个占位图层在原事务内覆盖透明度，不提前提交或关闭系统事务。对同一场景的异步位图路径，还在位图入队前跳过属于 Niagara Home 自己的旧画面绘制；位图加载、回收和图层生命周期仍由系统处理。保留原守卫与壁纸判定，不引入新的默认桌面缓存。真机回归需覆盖连续手势返桌面、第三方桌面冷启动、锁屏解锁、从桌面打开普通应用。
+
+**真机实测结论**：上述图层守卫能挡住 ColorOS 起始窗口与壁纸层对透明桌面的干扰，但 PJZ110 上从 B 站视频详情页上滑回 Niagara 时偶发的约 1 秒黑屏/旧画面残影，最终确认由 **Niagara 的媒体播放器浮层与 ColorOS 转场叠加**触发；**关闭 Niagara 的媒体播放器功能后，该上滑黑屏消失**。因此这些 Hook 属于通用缓解，不替代该设置项。
 
 
 ---
@@ -66,15 +68,15 @@
 ## 适用环境与版本说明
 
 - **实测环境**：OnePlus / OPPO ColorOS 17（PJZ110），系统桌面 `com.android.launcher` **`17.5.5`（`versionCode = 170050005`）**，第三方桌面 Niagara Launcher。
-- **v1.6.3 变更**：修复应用内返回桌面黑屏（`OplusStartingSurface` 幽灵起始窗口 + 壁纸层被隐藏，见 4.1），仅对运行中的第三方 Home 生效。
+- **v1.6.3 变更**：修复应用内返回桌面黑屏（`OplusStartingSurface` 幽灵起始窗口 + 壁纸层被隐藏，见 4.1）。最小优化构建增加图层事务释放和桌面版本诊断，保持守卫判定不变。
 - **v1.6.2 变更**：应用间跳转确认旁路的调用方判定改为运行时解析默认 HOME（`getHomeActivities` → `resolveActivity(CATEGORY_HOME)` 兜底），写死包名仅在解析失败时降级；新增一次性诊断日志（实参类型、`args[3..5]`、HOME 包名与 `arg0.isHome`），便于换机型时一轮定位。
 - **v1.6.0 变更**：新增「桌面拉起应用不再弹『想要打开』确认」（system_server 侧 hook `OplusAppStartConfirmManager#checkStartActivityForConfirm`），只旁路桌面发起的跳转，非桌面跳转维持原生拦截。
 - **v1.5.5 变更**：按跨家族审阅结论加固——Shizuku 通道给 `waitFor` 加 30s 超时并在超时后销毁远端进程；`LauncherSymbols` 增加父类 token 与字段静态性校验，符号错位时只禁用该 hook；force-stop 恢复改为 1.5s/5s/17s 三次复检，并在仍未绑定时拉起一次 Niagara 以解除系统的 stopped 状态；健康检查请求不再因「已有排程」被丢弃；模块刚装好时不再向桌面日志刷 provider 缺失。
 - **v1.5.4 变更**：桌面侧同时支持 `com.android.launcher` 与 `com.oppo.launcher`；版本号不符时不再整体放弃 hook，改由每个 hook 自校验结构、失败只禁用自己；混淆符号集中到 `LauncherSymbols` 版本表；最近任务样式改用 Root→Shizuku 双通道；无障碍保活新增 force-stop 观察式恢复与抖动抑制；设置页新增「复制诊断信息 / 打开源码」并补英文资源。
 - **v1.5.3 变更**：移除横滑任务排序功能（`QuickSwitchHook` / `QuickSwitchServer` / `SwipeTaskPromotion` 及其单测全部删除，system_server 侧不再注册相关广播），底部横滑恢复系统原生行为。
 - **v1.5.2 变更**：全部修复项改为默认启用并移除设置页开关（设置页仅保留最近任务样式），避免误关造成半修复状态；旧版本中手动关闭过的项目在升级后同样恢复启用。
-- **版本安全保护**：桌面侧 Hook 依赖 `OplusLauncher 17.5.5` 的 R8 混淆符号。模块启动时会校验 `com.android.launcher` 的 `versionCode`；**版本不匹配时会自动跳过桌面侧 Hook，不会导致系统桌面崩溃**。
-- 系统框架侧 Hook（`SystemServerHook` / `NiagaraAccessibilityGuard`）针对未混淆的 `com.android.server.wm.*` 与 `com.android.server.accessibility.*` 类，跨小版本兼容性相对更好，但仍建议在 ColorOS 17 实测使用。
+- **版本安全保护**：桌面侧 Hook 依赖 `OplusLauncher 17.5.5` 的 R8 混淆符号。模块启动时会读取并记录 `com.android.launcher` 的 `versionCode`；**版本不匹配时不会整体放弃 hook**——每个 hook 自行校验结构（字段/方法类型、静态性、父类 token），符号错位时只禁用该 hook 并保留其余修复，不会导致系统桌面崩溃。
+- **桌面侧 Hook 的逐项校验**：小窗面板、横屏衔接、最近任务、缩略图与缩放修复各自独立安装，任一结构不匹配只影响自己；系统框架侧 Hook（`SystemServerHook` / `NiagaraAccessibilityGuard`）针对未混淆的 `com.android.server.wm.*` 与 `com.android.server.accessibility.*` 类，跨小版本兼容性相对更好，但仍建议在 ColorOS 17 实测使用。
 
 ---
 
@@ -115,7 +117,7 @@ src/main/
 │   ├── RecentsHomeCardHook.java        # Niagara 主页占位卡拦截与 C6 清理
 │   ├── RecentsThumbnailHook.java       # QQ 浮窗最近任务预览黑边修复
 │   ├── RecentsTaskScaleHook.java       # 堆叠模式残留 NativeScale 超大卡片修复
-│   ├── SystemServerHook.java           # system_server 侧 WM 无缝旋转/小窗衔接与默认桌面固化
+│   ├── SystemServerHook.java           # system_server 侧 WM 无缝旋转/小窗衔接、返回桌面黑屏守卫与默认桌面固化
 │   ├── AppStartConfirmHook.java        # system_server 侧跳过桌面发起跳转的「想要打开」确认
 │   ├── NiagaraAccessibilityGuard.java  # Niagara 无障碍事件驱动保活与直连重绑
 │   ├── *Policy.java / RecentsStyle.java# 纯 Java 策略逻辑（配 tests/ 宿主单元测试）

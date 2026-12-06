@@ -5,6 +5,11 @@
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
 
+    <queries>
+        <package android:name="com.android.launcher" />
+        <package android:name="com.oppo.launcher" />
+    </queries>
+
     <application
         android:label="@string/app_name"
         android:theme="@style/AppTheme"

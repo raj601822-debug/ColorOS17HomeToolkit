@@ -1,8 +1,13 @@
 package io.github.c17launcherfix;
 
-import android.content.ComponentName;
+import android.graphics.Bitmap;
+import android.graphics.Rect;
+import android.os.Build;
+import android.view.SurfaceControl;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
@@ -25,6 +30,8 @@ import de.robv.android.xposed.XposedHelpers;
 final class SystemServerHook {
     private static final String TAG = "C17LauncherFix[sys]: ";
     private static final AtomicBoolean installed = new AtomicBoolean();
+    /** Delays at which the starting-surface alpha is re-applied after creation (ms). */
+    private static final long[] SURFACE_ALPHA_RETRY_DELAYS_MS = {60L, 150L, 320L, 640L};
 
     private SystemServerHook() {}
 
@@ -361,19 +368,20 @@ final class SystemServerHook {
             Class<?> surfaceClass = XposedHelpers.findClass(
                     "com.android.server.wm.OplusStartingSurface", loader);
             android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+            AtomicBoolean alphaAppliedLogged = new AtomicBoolean();
+            AtomicBoolean alphaErrorLogged = new AtomicBoolean();
             XC_MethodHook hideLayer = new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
-                    if (failed.get() || param.getResult() == null) return;
+                    if (failed.get() || param.hasThrowable()
+                            || !(param.getResult() instanceof SurfaceControl)) return;
                     try {
                         if (homeRecordOfSurface(param.thisObject, arClass) == null) return;
-                        Object surfaceControl = param.getResult();
-                        hideSurfaceControl(surfaceControl);
-                        for (long delay : new long[] {60L, 150L, 320L, 640L}) {
-                            mainHandler.postDelayed(() -> hideSurfaceControl(surfaceControl), delay);
-                        }
-                        if (logged.compareAndSet(false, true)) {
-                            HookSettings.log(TAG + "kept OplusStartingSurface transparent for third-party Home");
+                        SurfaceControl layer = (SurfaceControl) param.getResult();
+                        Runnable hide = () -> hideSurfaceControl(layer, alphaAppliedLogged, alphaErrorLogged);
+                        hide.run();
+                        for (long delay : SURFACE_ALPHA_RETRY_DELAYS_MS) {
+                            mainHandler.postDelayed(hide, delay);
                         }
                     } catch (Throwable error) {
                         reportFailure(failed, "OplusStartingSurface hide", error);
@@ -382,6 +390,8 @@ final class SystemServerHook {
             };
             int neutralized = XposedBridge.hookAllMethods(
                     surfaceClass, "createSurfaceControl", hideLayer).size();
+            installStartingSurfacePublishGuard(surfaceClass, arClass);
+            installStartingSurfaceBitmapGuard(loader, surfaceClass, arClass);
 
             int installed = 0;
             for (String name : new String[] {"attachStartingSurfaceIfNeed", "attachExStartingSurfaceInner"}) {
@@ -398,21 +408,215 @@ final class SystemServerHook {
         }
     }
 
-    /** Sets a starting-surface layer to alpha 0 through a fresh SurfaceControl transaction. */
-    private static void hideSurfaceControl(Object surfaceControl) {
+    /**
+     * On the verified ROM, createStartingSurface writes alpha=1 after createSurfaceControl, then
+     * applyAndPostDelay applies or hands off that transaction. Override the final write in that
+     * transaction, not in another transaction that can arrive out of order.
+     */
+    private static void installStartingSurfacePublishGuard(Class<?> surfaceClass, Class<?> arClass) {
+        if (!NiagaraCompatPolicy.matchesTargetRuntime(Build.MODEL, Build.VERSION.SDK_INT)) return;
         try {
-            Class<?> controlClass = Class.forName("android.view.SurfaceControl");
-            Class<?> txnClass = Class.forName("android.view.SurfaceControl$Transaction");
-            java.lang.reflect.Constructor<?> ctor = txnClass.getDeclaredConstructor();
-            ctor.setAccessible(true);
-            Object transaction = ctor.newInstance();
-            java.lang.reflect.Method setAlpha = txnClass.getDeclaredMethod("setAlpha", controlClass, float.class);
-            setAlpha.setAccessible(true);
-            setAlpha.invoke(transaction, surfaceControl, 0f);
-            java.lang.reflect.Method apply = txnClass.getDeclaredMethod("apply");
-            apply.setAccessible(true);
-            apply.invoke(transaction);
-        } catch (Throwable ignored) {
+            Method publish = XposedHelpers.findMethodExact(surfaceClass, "applyAndPostDelay", boolean.class);
+            Method getSurface = XposedHelpers.findMethodExact(surfaceClass, "getSurfaceControl");
+            Field owner = XposedHelpers.findField(surfaceClass, "mActivityRecord");
+            Field pkg = XposedHelpers.findField(arClass, "packageName");
+            Field type = XposedHelpers.findField(surfaceClass, "mStartingsurfaceType");
+            Field transaction = XposedHelpers.findField(surfaceClass, "mTransaction");
+            if (publish.getReturnType() != void.class || getSurface.getReturnType() != SurfaceControl.class
+                    || owner.getType() != arClass || pkg.getType() != String.class
+                    || type.getType() != int.class || transaction.getType() != SurfaceControl.Transaction.class) {
+                throw new IllegalStateException("OplusStartingSurface publish signature changed");
+            }
+            if (XposedHelpers.getStaticIntField(surfaceClass, "STARTING_SURFACE_TYPE_SNAPSHOT")
+                            != StartingSurfacePolicy.SNAPSHOT
+                    || XposedHelpers.getStaticIntField(surfaceClass, "STARTING_SURFACE_TYPE_BITMAP")
+                            != StartingSurfacePolicy.BITMAP
+                    || XposedHelpers.getStaticIntField(surfaceClass, "STARTING_SURFACE_TYPE_SOLID_COLOR")
+                            != StartingSurfacePolicy.SOLID_COLOR) {
+                throw new IllegalStateException("OplusStartingSurface types changed");
+            }
+            AtomicBoolean failed = new AtomicBoolean();
+            AtomicInteger samples = new AtomicInteger();
+            XposedBridge.hookMethod(publish, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (failed.get()) return;
+                    try {
+                        // Use the launch owner, not the temporary record selected from the snapshot.
+                        Object target = owner.get(param.thisObject);
+                        if (target == null) return;
+                        String packageName = (String) pkg.get(target);
+                        if (!NiagaraCompatPolicy.isNiagaraPackage(packageName)) return;
+                        int surfaceType = type.getInt(param.thisObject);
+                        SurfaceControl layer = (SurfaceControl) getSurface.invoke(param.thisObject);
+                        if (!StartingSurfacePolicy.keepPlaceholderTransparent(packageName,
+                                Boolean.TRUE.equals(XposedHelpers.callMethod(target, "isActivityTypeHome")),
+                                Boolean.TRUE.equals(XposedHelpers.callMethod(target, "hasProcess")),
+                                surfaceType, layer != null) || !layer.isValid()) return;
+                        SurfaceControl.Transaction tx =
+                                (SurfaceControl.Transaction) transaction.get(param.thisObject);
+                        if (tx == null) return;
+                        tx.setAlpha(layer, 0f); // ROM owns apply, close and the rest of the lifecycle.
+                        if (samples.get() < 8 && samples.getAndIncrement() < 8) {
+                            HookSettings.log(TAG + "queued alpha=0 in Niagara starting-surface transaction: "
+                                    + layer + " type=" + surfaceType);
+                        }
+                    } catch (Throwable error) {
+                        reportFailure(failed, "OplusStartingSurface publish guard", error);
+                    }
+                }
+            });
+            HookSettings.log(TAG + "installed Niagara starting-surface publish guard");
+            installStartingSurfaceMoveGuard(surfaceClass, getSurface, owner, pkg, type);
+        } catch (Throwable error) {
+            HookSettings.log(TAG + "Niagara starting-surface publish guard unavailable; keeping prior guard");
+            HookSettings.log(error);
+        }
+    }
+
+    /** The ROM can restore alpha=1 while moving the same placeholder behind Home. */
+    private static void installStartingSurfaceMoveGuard(Class<?> surfaceClass, Method getSurface,
+                                                        Field owner, Field pkg, Field type) {
+        try {
+            Method move = XposedHelpers.findMethodExact(surfaceClass, "moveToBackImmediately",
+                    SurfaceControl.Transaction.class, String.class);
+            Field onBottom = XposedHelpers.findField(surfaceClass, "mIsOnBottom");
+            if (move.getReturnType() != void.class || onBottom.getType() != boolean.class) {
+                throw new IllegalStateException("OplusStartingSurface move signature changed");
+            }
+            AtomicBoolean failed = new AtomicBoolean();
+            AtomicBoolean logged = new AtomicBoolean();
+            XposedBridge.hookMethod(move, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (failed.get() || param.args[0] == null) return;
+                    try {
+                        Object surface = param.thisObject;
+                        Object target = owner.get(surface);
+                        if (target == null) return;
+                        String packageName = (String) pkg.get(target);
+                        if (!NiagaraCompatPolicy.isNiagaraPackage(packageName)) return;
+                        SurfaceControl layer = (SurfaceControl) getSurface.invoke(surface);
+                        if (!StartingSurfacePolicy.keepPlaceholderTransparent(packageName,
+                                Boolean.TRUE.equals(XposedHelpers.callMethod(target, "isActivityTypeHome")),
+                                Boolean.TRUE.equals(XposedHelpers.callMethod(target, "hasProcess")),
+                                type.getInt(surface), layer != null) || !layer.isValid()) return;
+                        param.setObjectExtra("c17MovingPlaceholder", layer);
+                    } catch (Throwable error) {
+                        reportFailure(failed, "OplusStartingSurface move alpha guard", error);
+                    }
+                }
+
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    SurfaceControl layer = (SurfaceControl) param.getObjectExtra("c17MovingPlaceholder");
+                    if (failed.get() || param.hasThrowable() || layer == null) return;
+                    try {
+                        // Removal may invalidate or replace the wrapper. Only edit the layer seen on entry.
+                        if (!onBottom.getBoolean(param.thisObject) || !layer.isValid()
+                                || getSurface.invoke(param.thisObject) != layer) return;
+                        SurfaceControl.Transaction tx = (SurfaceControl.Transaction) param.args[0];
+                        if (tx == null) return;
+                        tx.setAlpha(layer, 0f); // ROM still owns transaction submission and teardown.
+                        if (logged.compareAndSet(false, true)) {
+                            HookSettings.log(TAG + "kept Niagara starting surface transparent on move-to-back");
+                        }
+                    } catch (Throwable error) {
+                        reportFailure(failed, "OplusStartingSurface move alpha guard", error);
+                    }
+                }
+            });
+            HookSettings.log(TAG + "installed Niagara starting-surface move alpha guard");
+        } catch (Throwable error) {
+            HookSettings.log(TAG + "Niagara starting-surface move alpha guard unavailable");
+            HookSettings.log(error);
+        }
+    }
+
+    /** Skips the cached bitmap enqueue itself, including the asynchronous and rotated paths. */
+    private static void installStartingSurfaceBitmapGuard(
+            ClassLoader loader, Class<?> surfaceClass, Class<?> arClass) {
+        if (!NiagaraCompatPolicy.matchesTargetRuntime(Build.MODEL, Build.VERSION.SDK_INT)) return;
+        try {
+            Class<?> captureFile = XposedHelpers.findClass("com.android.server.wm.OplusCaptureFile", loader);
+            Method plain = XposedHelpers.findMethodExact(surfaceClass, "writeSurfaceContent",
+                    Rect.class, SurfaceControl.class, Bitmap.class);
+            Method rotated = XposedHelpers.findMethodExact(surfaceClass, "writeSurfaceContentRotation",
+                    Rect.class, SurfaceControl.class, captureFile, arClass);
+            Method getSurface = XposedHelpers.findMethodExact(surfaceClass, "getSurfaceControl");
+            Field owner = XposedHelpers.findField(surfaceClass, "mActivityRecord");
+            Field pkg = XposedHelpers.findField(arClass, "packageName");
+            Field type = XposedHelpers.findField(surfaceClass, "mStartingsurfaceType");
+            if (plain.getReturnType() != void.class || rotated.getReturnType() != void.class
+                    || getSurface.getReturnType() != SurfaceControl.class || owner.getType() != arClass
+                    || pkg.getType() != String.class || type.getType() != int.class) {
+                throw new IllegalStateException("OplusStartingSurface bitmap signature changed");
+            }
+            int bitmap = XposedHelpers.getStaticIntField(surfaceClass, "STARTING_SURFACE_TYPE_BITMAP");
+            AtomicBoolean failed = new AtomicBoolean();
+            AtomicInteger samples = new AtomicInteger();
+            XC_MethodHook skipDraw = new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (failed.get()) return;
+                    try {
+                        Object surface = param.thisObject;
+                        boolean bitmapType = type.getInt(surface) == bitmap;
+                        if (!bitmapType) return;
+                        Object target = owner.get(surface);
+                        if (target == null) return;
+                        String packageName = (String) pkg.get(target);
+                        if (!NiagaraCompatPolicy.isNiagaraPackage(packageName)) return;
+                        Object layer = param.args[1];
+                        boolean ownLayer = layer != null && layer == getSurface.invoke(surface);
+                        if (!ownLayer || !StartingSurfacePolicy.skipCachedBitmapDraw(packageName,
+                                Boolean.TRUE.equals(XposedHelpers.callMethod(target, "isActivityTypeHome")),
+                                Boolean.TRUE.equals(XposedHelpers.callMethod(target, "hasProcess")),
+                                bitmapType, ownLayer)) return;
+                        // Do not skip the outer loader: it still owns bitmap recycling, callbacks,
+                        // the loading flag and the rest of the starting-surface lifecycle.
+                        param.setResult(null);
+                        if (samples.get() < 8 && samples.getAndIncrement() < 8) {
+                            HookSettings.log(TAG + "skipped cached Niagara Home bitmap: " + layer
+                                    + " (" + param.method.getName() + ")");
+                        }
+                    } catch (Throwable error) {
+                        reportFailure(failed, "OplusStartingSurface bitmap guard", error);
+                    }
+                }
+            };
+            XC_MethodHook.Unhook plainHook = XposedBridge.hookMethod(plain, skipDraw);
+            try {
+                XposedBridge.hookMethod(rotated, skipDraw);
+            } catch (Throwable error) {
+                plainHook.unhook();
+                throw error;
+            }
+            HookSettings.log(TAG + "installed Niagara starting-surface bitmap guard");
+        } catch (Throwable error) {
+            HookSettings.log(TAG + "Niagara starting-surface bitmap guard unavailable; keeping prior guards");
+            HookSettings.log(error);
+        }
+    }
+
+    /** Applies alpha without taking ownership of the layer; only the transaction is ours. */
+    private static void hideSurfaceControl(
+            SurfaceControl layer, AtomicBoolean appliedLogged, AtomicBoolean errorLogged) {
+        try {
+            if (!layer.isValid()) return;
+            try (SurfaceControl.Transaction transaction = new SurfaceControl.Transaction()) {
+                transaction.setAlpha(layer, 0f);
+                transaction.apply();
+            }
+            if (appliedLogged.compareAndSet(false, true)) {
+                HookSettings.log(TAG + "applied alpha=0 to OplusStartingSurface for third-party Home");
+            }
+        } catch (Throwable error) {
+            // The layer can be released after isValid(). Treat failures as best-effort and keep retries.
+            if (errorLogged.compareAndSet(false, true)) {
+                HookSettings.log(TAG + "OplusStartingSurface alpha transaction failed");
+                HookSettings.log(error);
+            }
         }
     }
 

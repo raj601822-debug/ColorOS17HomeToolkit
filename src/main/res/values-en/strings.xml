@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">ColorOS 17 Launcher Fix</string>
     <string name="module_description">Small-window / split-screen gestures, seamless landscape small-window transitions, and Niagara accessibility keep-alive for third-party launchers (e.g. Niagara) on ColorOS 17 (OplusLauncher 17.5.5)</string>
-    <string name="settings_subtitle">Adapted for OplusLauncher 17.5.5 (PJ110 / ColorOS 17). All fixes are enabled by default and need no configuration; system framework-side enhancements (landscape small window, accessibility keep-alive, default-launcher pinning, and horizontal-scroll sorting) require checking &quot;System Framework (android)&quot; in LSPosed and rebooting to take effect.</string>
+    <string name="settings_subtitle">Adapted for OplusLauncher 17.5.5 (PJZ110 / ColorOS 17). All fixes are enabled by default and need no configuration; system framework-side enhancements (landscape small window, accessibility keep-alive, default-launcher pinning, and skipping the launcher-to-app confirmation) require checking &quot;System Framework (android)&quot; in LSPosed and rebooting to take effect.</string>
     <string name="recents_title">Recents style</string>
     <string name="recents_current">Current setting: %1$s</string>
     <string name="recents_read_unavailable">Failed to read current style</string>

@@ -97,25 +97,33 @@ public final class SettingsActivity extends Activity {
         });
     }
 
-    /** Stock launcher package installed on this device; the first one is the fallback. */
+    /** Stock launcher package installed on this device; the first one is the reload fallback. */
     private String stockLauncherPackage() {
+        PackageInfo launcher = findStockLauncher();
+        return launcher != null ? launcher.packageName : RecentsStyle.LAUNCHER_PACKAGES[0];
+    }
+
+    private PackageInfo findStockLauncher() {
         for (String pkg : RecentsStyle.LAUNCHER_PACKAGES) {
             try {
-                getPackageManager().getPackageInfo(pkg, 0);
-                return pkg;
-            } catch (PackageManager.NameNotFoundException ignored) {
+                return getPackageManager().getPackageInfo(pkg, 0);
+            } catch (PackageManager.NameNotFoundException | SecurityException ignored) {
                 // Try the next candidate.
             }
         }
-        return RecentsStyle.LAUNCHER_PACKAGES[0];
+        return null;
     }
 
     private String readDefaultHomePackage() {
-        String raw = Settings.Secure.getString(getContentResolver(),
-                NiagaraCompatPolicy.DEFAULT_HOME_KEY);
-        if (raw == null) return "?";
-        android.content.ComponentName home = android.content.ComponentName.unflattenFromString(raw);
-        return home == null ? raw : home.getPackageName();
+        try {
+            String raw = Settings.Secure.getString(getContentResolver(),
+                    NiagaraCompatPolicy.DEFAULT_HOME_KEY);
+            if (raw == null) return "?";
+            android.content.ComponentName home = android.content.ComponentName.unflattenFromString(raw);
+            return home == null ? raw : home.getPackageName();
+        } catch (SecurityException ignored) {
+            return "unreadable";
+        }
     }
 
     private String moduleVersion() {
@@ -134,13 +142,18 @@ public final class SettingsActivity extends Activity {
         } catch (SecurityException e) {
             style = "unreadable";
         }
+        PackageInfo launcher = findStockLauncher();
+        String launcherPackage = launcher != null ? launcher.packageName : "?";
+        String launcherScope = launcher != null ? launcherPackage : "com.android.launcher / com.oppo.launcher";
         String report = "ColorOS 17 Launcher Fix " + moduleVersion()
                 + "\ndevice=" + Build.MODEL + " sdk=" + Build.VERSION.SDK_INT
                 + " rom=" + Build.DISPLAY
-                + "\nstockLauncher=" + stockLauncherPackage()
+                + "\nstockLauncher=" + launcherPackage
+                + " versionName=" + (launcher == null || launcher.versionName == null ? "?" : launcher.versionName)
+                + " versionCode=" + (launcher == null ? "?" : Long.toString(launcher.getLongVersionCode()))
                 + "\ndefaultHome=" + readDefaultHomePackage()
                 + "\nrecentsStyle=" + (style == null ? "default" : style)
-                + "\nscope=com.android.launcher + android (LSPosed)";
+                + "\nrecommendedLsposedScope=" + launcherScope + " + android";
         ClipboardManager clipboard = getSystemService(ClipboardManager.class);
         if (clipboard == null) {
             Toast.makeText(this, R.string.diagnostics_failed, Toast.LENGTH_LONG).show();
